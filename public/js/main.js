@@ -56,24 +56,27 @@ controls.addEventListener('end', () => {
 });
 
 // ---------------------------------------------------------------------------
-// 2. Lighting (Cozy Nordic Winter Night)
+// 2. Lighting (Cozy Nordic Winter Night + Warm Core Tree Illumination)
 // ---------------------------------------------------------------------------
-const ambientLight = new THREE.AmbientLight(0x94a3b8, 0.75);
+const hemiLight = new THREE.HemisphereLight(0xcbd5e1, 0x3d2516, 0.95);
+scene.add(hemiLight);
+
+const ambientLight = new THREE.AmbientLight(0x94a3b8, 0.45);
 scene.add(ambientLight);
 
-const starLight = new THREE.PointLight(0xfde68a, 3.2, 22, 1.5);
-starLight.position.set(0, 6.6, 0);
+const starLight = new THREE.PointLight(0xffd27d, 2.2, 16, 1.4);
+starLight.position.set(0, 6.45, 0);
 scene.add(starLight);
 
-const warmCoreLight = new THREE.PointLight(0xf59e0b, 1.8, 12, 1.6);
-warmCoreLight.position.set(0, 2.4, 0);
+const warmCoreLight = new THREE.PointLight(0xffd27d, 3.4, 14, 1.35);
+warmCoreLight.position.set(0, 2.9, 0);
 scene.add(warmCoreLight);
 
-const moonLight = new THREE.DirectionalLight(0xcbd5e1, 0.95);
+const moonLight = new THREE.DirectionalLight(0xe2e8f0, 1.0);
 moonLight.position.set(-6, 10, 7);
 scene.add(moonLight);
 
-const rimLight = new THREE.DirectionalLight(0x38bdf8, 0.35);
+const rimLight = new THREE.DirectionalLight(0x38bdf8, 0.3);
 rimLight.position.set(7, 5, -8);
 scene.add(rimLight);
 
@@ -141,17 +144,17 @@ function createGroundStage() {
 createGroundStage();
 
 // ---------------------------------------------------------------------------
-// 4. Artistic 3D Spiral Christmas Tree + Top Star
+// 4. Organic Nordic Pine Tree + Refined Spiral LEDs & Top Star
 // ---------------------------------------------------------------------------
 const treeGroup = new THREE.Group();
 scene.add(treeGroup);
 
-const TREE_HEIGHT = 6.0;
-const TREE_BASE_Y = 0.35;
-const TREE_BASE_RADIUS = 2.35;
+const TREE_BASE_Y = 1.22; // ~19% exposed trunk height before lowest branch tier
+const TREE_HEIGHT = 4.8;  // Foliage spans y = 1.22 -> 6.02
+const TREE_BASE_RADIUS = 2.25;
 
 function createTreeParticles() {
-  const count = 3400;
+  const count = 1650;
   const positions = new Float32Array(count * 3);
   const colors = new Float32Array(count * 3);
   const sizes = new Float32Array(count);
@@ -159,26 +162,23 @@ function createTreeParticles() {
 
   const palette = [
     new THREE.Color(0xfde68a), // Champagne Gold
-    new THREE.Color(0xfde68a), // Champagne Gold (weighted)
-    new THREE.Color(0x10b981), // Deep Pine Emerald
-    new THREE.Color(0x10b981), // Deep Pine Emerald (weighted)
-    new THREE.Color(0x059669), // Rich Pine
-    new THREE.Color(0xf43f5e), // Ruby Red
-    new THREE.Color(0xfffbeb), // Warm Ivory Spark
+    new THREE.Color(0xfde68a),
+    new THREE.Color(0xfffbeb), // Warm Ivory
+    new THREE.Color(0x10b981), // Subtle Pine Emerald Sparkle
+    new THREE.Color(0xe11d48), // Deep Ruby Accent
   ];
 
-  const spiralTurns = 11.5;
+  const spiralTurns = 8.5;
 
   for (let i = 0; i < count; i++) {
-    const t = i / count; // 0 (bottom) -> 1 (top)
-    // Slight curve so bottom is fuller
+    // Distribute by cone surface area so the apex never clumps into a white blob
+    const t = 1 - Math.sqrt(1 - Math.random());
     const y = TREE_BASE_Y + t * TREE_HEIGHT;
-    const coneRadius = TREE_BASE_RADIUS * Math.pow(1 - t, 0.92);
+    const coneRadius = Math.max(0.16, TREE_BASE_RADIUS * Math.pow(1 - t, 0.92));
 
-    // Multi-strand spiral + organic scatter
     const strandOffset = (i % 3) * ((Math.PI * 2) / 3);
-    const angle = t * Math.PI * 2 * spiralTurns + strandOffset + (Math.random() - 0.5) * 0.55;
-    const radialJitter = coneRadius * (0.72 + Math.random() * 0.34);
+    const angle = t * Math.PI * 2 * spiralTurns + strandOffset + (Math.random() - 0.5) * 0.65;
+    const radialJitter = coneRadius * (0.78 + Math.random() * 0.28);
 
     positions[i * 3] = Math.cos(angle) * radialJitter;
     positions[i * 3 + 1] = y + (Math.random() - 0.5) * 0.14;
@@ -189,7 +189,8 @@ function createTreeParticles() {
     colors[i * 3 + 1] = color.g;
     colors[i * 3 + 2] = color.b;
 
-    sizes[i] = 14 + Math.random() * 20;
+    // Taper particle size down toward the apex
+    sizes[i] = (10 + Math.random() * 11) * (1.0 - 0.55 * t);
     phases[i] = Math.random() * Math.PI * 2;
   }
 
@@ -216,7 +217,7 @@ function createTreeParticles() {
 
       void main() {
         vColor = aColor;
-        float twinkle = 0.68 + 0.32 * sin(uTime * 2.1 + aPhase);
+        float twinkle = 0.62 + 0.38 * sin(uTime * 1.9 + aPhase);
         vAlpha = twinkle;
         vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
         gl_PointSize = aSize * twinkle * uPixelRatio * (10.0 / max(-mvPosition.z, 1.0));
@@ -231,7 +232,7 @@ function createTreeParticles() {
       void main() {
         vec4 tex = texture2D(uTexture, gl_PointCoord);
         if (tex.a < 0.02) discard;
-        gl_FragColor = vec4(vColor, tex.a * vAlpha * 0.92);
+        gl_FragColor = vec4(vColor, tex.a * vAlpha * 0.68);
       }
     `,
     transparent: true,
@@ -247,151 +248,218 @@ function createTreeParticles() {
 const treeShaderMat = createTreeParticles();
 
 // ---------------------------------------------------------------------------
-// 4b. Solid 3D Christmas Tree Core (Trunk, 5 Foliage Tiers, Garland & Baubles)
+// 4b. Organic Nordic Pine Core (Exposed Trunk, Tiered Drooping Branches & Foliage)
 // ---------------------------------------------------------------------------
-function createPineNeedleTexture() {
-  const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 256;
-  const ctx = canvas.getContext('2d');
-  ctx.fillStyle = '#0f3d26';
-  ctx.fillRect(0, 0, 256, 256);
-
-  for (let i = 0; i < 900; i++) {
-    const x = Math.random() * 256;
-    const y = Math.random() * 256;
-    const len = 6 + Math.random() * 10;
-    const angle = (Math.random() - 0.5) * 0.9;
-    ctx.strokeStyle = i % 3 === 0 ? 'rgba(20, 83, 45, 0.7)' : 'rgba(6, 40, 22, 0.65)';
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    ctx.moveTo(x, y);
-    ctx.lineTo(x + Math.sin(angle) * len, y + Math.cos(angle) * len);
-    ctx.stroke();
+function createOrganicFoliageGeometry(seed = 0) {
+  const geo = new THREE.IcosahedronGeometry(0.42, 1);
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const vx = pos.getX(i);
+    const vy = pos.getY(i);
+    const vz = pos.getZ(i);
+    const noise =
+      1 +
+      0.18 * Math.sin(vx * 7.3 + seed) +
+      0.14 * Math.cos(vz * 6.7 + seed * 1.7) +
+      0.12 * Math.sin(vy * 8.1);
+    // Flatten slightly vertically and elongate into a pine bough tuft
+    pos.setXYZ(i, vx * noise * 1.15, vy * noise * 0.56, vz * noise * 1.32);
   }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(3, 2);
-  return tex;
+  geo.computeVertexNormals();
+  return geo;
 }
 
-function createSolidTreeCore() {
-  const coreGroup = new THREE.Group();
-  const pineTex = createPineNeedleTexture();
+function createOrganicPineTree() {
+  const pineGroup = new THREE.Group();
 
-  // 1. Trunk (Thân cây gỗ nâu trầm)
-  const trunkGeo = new THREE.CylinderGeometry(0.22, 0.34, 1.05, 16);
+  // 1. Exposed Wood Trunk (#3D2516, roughness 0.9)
   const trunkMat = new THREE.MeshStandardMaterial({
-    color: 0x4a2e1b,
-    roughness: 0.92,
+    color: 0x3d2516,
+    roughness: 0.9,
     metalness: 0.04,
   });
-  const trunk = new THREE.Mesh(trunkGeo, trunkMat);
-  trunk.position.y = 0.525;
-  coreGroup.add(trunk);
+  const trunk = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.08, 0.28, 5.5, 16),
+    trunkMat
+  );
+  trunk.position.y = 2.75;
+  pineGroup.add(trunk);
 
-  // 2. Five Layered Foliage Tiers (5 tầng tán lá xếp chồng)
-  const tiers = [
-    { radius: 1.98, height: 1.85, y: 1.55, color: 0x0b3b24 },
-    { radius: 1.66, height: 1.72, y: 2.48, color: 0x14532d },
-    { radius: 1.32, height: 1.56, y: 3.38, color: 0x0b3b24 },
-    { radius: 0.98, height: 1.38, y: 4.22, color: 0x14532d },
-    { radius: 0.64, height: 1.18, y: 5.02, color: 0x0f472a },
+  // Subtle root flare grounding the trunk
+  const rootFlare = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.24, 0.38, 0.42, 16),
+    trunkMat
+  );
+  rootFlare.position.y = 0.21;
+  pineGroup.add(rootFlare);
+
+  // 2. Tiered Branches & Organic Foliage Clusters
+  const foliageMaterials = [
+    new THREE.MeshStandardMaterial({
+      color: 0x1c2e24,
+      emissive: 0x0d1912,
+      emissiveIntensity: 0.32,
+      roughness: 0.88,
+      metalness: 0.04,
+    }),
+    new THREE.MeshStandardMaterial({
+      color: 0x22382c,
+      emissive: 0x0f1d15,
+      emissiveIntensity: 0.28,
+      roughness: 0.88,
+      metalness: 0.04,
+    }),
+    new THREE.MeshStandardMaterial({
+      color: 0x2d241e,
+      emissive: 0x16110d,
+      emissiveIntensity: 0.24,
+      roughness: 0.9,
+      metalness: 0.04,
+    }),
   ];
 
-  tiers.forEach((tier, tierIdx) => {
-    const geo = new THREE.ConeGeometry(tier.radius, tier.height, 28, 6, false);
-    const pos = geo.attributes.position;
-    for (let i = 0; i < pos.count; i++) {
-      const vx = pos.getX(i);
-      const vy = pos.getY(i);
-      const vz = pos.getZ(i);
-      const radialDist = Math.hypot(vx, vz);
-      if (radialDist > 0.08) {
-        // Subtle organic bough undulation so the silhouette feels natural
-        const angle = Math.atan2(vz, vx);
-        const wave = 1 + 0.075 * Math.sin(angle * 7 + tierIdx * 1.4) + 0.04 * Math.cos(vy * 5.0);
-        pos.setX(i, vx * wave);
-        pos.setZ(i, vz * wave);
+  const foliageGeos = [
+    createOrganicFoliageGeometry(1.1),
+    createOrganicFoliageGeometry(2.7),
+    createOrganicFoliageGeometry(4.3),
+  ];
+
+  const branchStemGeo = new THREE.CylinderGeometry(0.022, 0.048, 1, 7);
+  branchStemGeo.translate(0, 0.5, 0);
+  branchStemGeo.rotateX(Math.PI / 2); // Align along +Z
+
+  const tierCount = 9;
+  for (let tier = 0; tier < tierCount; tier++) {
+    const t = tier / (tierCount - 1); // 0 (bottom) -> 1 (top)
+    const y = TREE_BASE_Y + t * (TREE_HEIGHT - 0.35);
+    const branchLength = 2.05 * (1 - t * 0.82);
+    const branchesInTier = Math.max(4, Math.round(9 - t * 5));
+    const tierAngleOffset = tier * 0.68;
+
+    // Lower branches droop gently downward; upper ones tilt slightly upward
+    const droopPitch = 0.26 * (1 - t * 1.45);
+
+    for (let b = 0; b < branchesInTier; b++) {
+      const yaw =
+        tierAngleOffset +
+        (b / branchesInTier) * Math.PI * 2 +
+        ((b % 2 === 0 ? 1 : -1) * 0.08);
+
+      const branchPivot = new THREE.Group();
+      branchPivot.position.set(0, y, 0);
+      branchPivot.rotation.y = yaw;
+      branchPivot.rotation.x = droopPitch;
+
+      // Inner wooden branch stem
+      const stem = new THREE.Mesh(branchStemGeo, trunkMat);
+      stem.scale.set(1, 1, branchLength * 0.92);
+      branchPivot.add(stem);
+
+      // Foliage tufts layered along the branch
+      const clusterCount = t < 0.55 ? 4 : 3;
+      for (let c = 0; c < clusterCount; c++) {
+        const frac = (c + 1) / clusterCount;
+        const geo = foliageGeos[(tier + b + c) % foliageGeos.length];
+        const mat = foliageMaterials[(tier + c) % foliageMaterials.length];
+        const tuft = new THREE.Mesh(geo, mat);
+
+        const tuftScale = (1.05 - frac * 0.35) * (1.0 - t * 0.52);
+        tuft.scale.set(tuftScale * 1.12, tuftScale * 0.95, tuftScale * 1.08);
+        tuft.position.set(
+          ((c % 2 === 0 ? 1 : -1) * 0.06) * (1 - t),
+          0.03 * (1 - frac),
+          branchLength * (0.28 + frac * 0.68)
+        );
+        tuft.rotation.y = (c - 1) * 0.35;
+        branchPivot.add(tuft);
       }
+
+      pineGroup.add(branchPivot);
     }
-    geo.computeVertexNormals();
+  }
 
-    const mat = new THREE.MeshStandardMaterial({
-      color: tier.color,
-      map: pineTex,
-      roughness: 0.86,
-      metalness: 0.06,
-    });
+  // Soft pine leader tuft at the apex
+  const topTuft = new THREE.Mesh(foliageGeos[0], foliageMaterials[0]);
+  topTuft.scale.set(0.45, 0.72, 0.45);
+  topTuft.position.y = TREE_BASE_Y + TREE_HEIGHT - 0.12;
+  pineGroup.add(topTuft);
 
-    const cone = new THREE.Mesh(geo, mat);
-    cone.position.y = tier.y;
-    coreGroup.add(cone);
-  });
-
-  // 3. Warm Spiral Fairy Light Garland hugging the foliage
-  const bulbCount = 96;
+  // 3. Refined Spiral LED Garland hugging branch tips
+  const bulbCount = 112;
   const bulbPositions = new Float32Array(bulbCount * 3);
-  const garlandTurns = 5.5;
+  const bulbColors = new Float32Array(bulbCount * 3);
+  const garlandTurns = 6.0;
+
+  const cChampagne = new THREE.Color(0xfde68a);
+  const cWarmWhite = new THREE.Color(0xfffbeb);
+  const cCrimson = new THREE.Color(0xe11d48);
+
   for (let i = 0; i < bulbCount; i++) {
     const t = i / (bulbCount - 1);
-    const y = 0.85 + t * 4.9;
-    const r = (1.95 * Math.pow(1 - t, 0.92)) + 0.08;
+    const y = TREE_BASE_Y + 0.05 + t * (TREE_HEIGHT - 0.25);
+    const r = Math.max(0.2, 2.08 * (1 - t * 0.88)) + 0.06;
     const angle = t * Math.PI * 2 * garlandTurns;
+
     bulbPositions[i * 3] = Math.cos(angle) * r;
     bulbPositions[i * 3 + 1] = y;
     bulbPositions[i * 3 + 2] = Math.sin(angle) * r;
+
+    const col = i % 9 === 0 ? cCrimson : i % 3 === 0 ? cWarmWhite : cChampagne;
+    bulbColors[i * 3] = col.r;
+    bulbColors[i * 3 + 1] = col.g;
+    bulbColors[i * 3 + 2] = col.b;
   }
+
   const garlandGeo = new THREE.BufferGeometry();
   garlandGeo.setAttribute('position', new THREE.BufferAttribute(bulbPositions, 3));
+  garlandGeo.setAttribute('color', new THREE.BufferAttribute(bulbColors, 3));
   const garlandMat = new THREE.PointsMaterial({
-    size: 0.2,
+    size: 0.16,
     map: glowTexture,
-    color: 0xfde68a,
+    vertexColors: true,
     transparent: true,
-    opacity: 0.95,
+    opacity: 0.9,
     depthWrite: false,
     blending: THREE.AdditiveBlending,
   });
-  coreGroup.add(new THREE.Points(garlandGeo, garlandMat));
+  pineGroup.add(new THREE.Points(garlandGeo, garlandMat));
 
-  // 4. Fixed Glossy Glass Baubles on the foliage
-  const baubleColors = [0xf43f5e, 0xfde68a, 0xe2e8f0, 0xf59e0b];
-  const baubleGeo = new THREE.SphereGeometry(0.115, 18, 18);
+  // 4. Fixed Glossy Glass Baubles nestled on the branch tips
+  const baubleColors = [0xe11d48, 0xfde68a, 0xfffbeb, 0xf59e0b];
+  const baubleGeo = new THREE.SphereGeometry(0.105, 18, 18);
   const goldenAngle = 2.39996323;
   for (let i = 0; i < 16; i++) {
-    const t = 0.14 + (i / 16) * 0.72;
-    const y = 0.9 + t * 4.75;
-    const r = (1.92 * Math.pow(1 - t, 0.92)) + 0.06;
+    const t = 0.08 + (i / 16) * 0.76;
+    const y = TREE_BASE_Y + t * (TREE_HEIGHT - 0.35);
+    const r = Math.max(0.28, 1.98 * (1 - t * 0.86));
     const angle = i * goldenAngle + 0.35;
     const color = baubleColors[i % baubleColors.length];
 
     const baubleMat = new THREE.MeshStandardMaterial({
       color,
       emissive: color,
-      emissiveIntensity: 0.22,
+      emissiveIntensity: 0.25,
       roughness: 0.14,
       metalness: 0.82,
     });
     const bauble = new THREE.Mesh(baubleGeo, baubleMat);
-    bauble.position.set(Math.cos(angle) * r, y, Math.sin(angle) * r);
-    coreGroup.add(bauble);
+    bauble.position.set(Math.cos(angle) * r, y - 0.08, Math.sin(angle) * r);
+    pineGroup.add(bauble);
   }
 
-  treeGroup.add(coreGroup);
+  treeGroup.add(pineGroup);
 }
 
-createSolidTreeCore();
+createOrganicPineTree();
 
-// Top 3D Glowing Star
+// Top 3D Glowing Star (Crisp & Balanced Halo)
 function createTopStar() {
   const starGroup = new THREE.Group();
-  starGroup.position.set(0, TREE_BASE_Y + TREE_HEIGHT + 0.32, 0);
+  starGroup.position.set(0, TREE_BASE_Y + TREE_HEIGHT + 0.22, 0);
 
   const shape = new THREE.Shape();
-  const outerR = 0.42;
-  const innerR = 0.17;
+  const outerR = 0.34;
+  const innerR = 0.14;
   const points = 5;
 
   for (let i = 0; i < points * 2; i++) {
@@ -405,19 +473,19 @@ function createTopStar() {
   shape.closePath();
 
   const extrudeGeo = new THREE.ExtrudeGeometry(shape, {
-    depth: 0.08,
+    depth: 0.07,
     bevelEnabled: true,
     bevelSegments: 2,
     steps: 1,
-    bevelSize: 0.03,
-    bevelThickness: 0.03,
+    bevelSize: 0.025,
+    bevelThickness: 0.025,
   });
   extrudeGeo.center();
 
   const starMat = new THREE.MeshStandardMaterial({
     color: 0xfef3c7,
     emissive: 0xf59e0b,
-    emissiveIntensity: 1.5,
+    emissiveIntensity: 1.15,
     roughness: 0.2,
     metalness: 0.8,
   });
@@ -425,17 +493,17 @@ function createTopStar() {
   const starMesh = new THREE.Mesh(extrudeGeo, starMat);
   starGroup.add(starMesh);
 
-  // Soft Halo around star
+  // Balanced Halo around star (won't wash out into a white blob)
   const haloMat = new THREE.SpriteMaterial({
     map: glowTexture,
     color: 0xfde68a,
     transparent: true,
-    opacity: 0.72,
+    opacity: 0.46,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
   });
   const halo = new THREE.Sprite(haloMat);
-  halo.scale.set(2.2, 2.2, 1);
+  halo.scale.set(1.35, 1.35, 1);
   starGroup.add(halo);
 
   treeGroup.add(starGroup);
