@@ -471,10 +471,10 @@ export function createFigureController(gltfScene, { onInvestigate } = {}) {
   const sound = new DoorsSoundSynth();
 
   // Default chair anchor (updated dynamically when big_leather_chair_outdated.glb loads)
-  const CHAIR_SEAT_POS = new THREE.Vector3(3.68, 0, 2.07);
+  const CHAIR_SEAT_POS = new THREE.Vector3(3.56, 0, 2.23);
   let CHAIR_YAW = -0.58;
-  let SEAT_HEIGHT = 0.72;
-  const STAND_EXIT_POS = new THREE.Vector3(3.12, 0, 2.91);
+  let SEAT_HEIGHT = 0.80;
+  const STAND_EXIT_POS = new THREE.Vector3(3.03, 0, 3.05);
 
   const ROAR_AFTER_STAND_DURATION = 0.65;
   const STAND_UP_DURATION = 1.0;
@@ -500,16 +500,16 @@ export function createFigureController(gltfScene, { onInvestigate } = {}) {
 
   /**
    * CHAIR_SITTING_IDLE:
-   * - Hips seated directly on leather cushion (seatHeight).
-   * - Thighs horizontal (~85 deg), knees bent ~88 deg straight down so feet rest on carpet.
-   * - Torso reclined -12 deg against backrest, arms resting on armrests with subtle finger tap.
+   * - Hips shifted to front half of cushion & raised by thigh thickness (seatHeight).
+   * - Thighs parallel to cushion (-85 deg), knees at cushion front edge bent 88 deg down (+1.53 rad).
+   * - Torso reclined -10 deg (-0.175 rad) against backrest, arms resting cleanly on armrests.
    */
   function applyChairSittingPose(elapsed, t) {
     const j = rig.joints;
     const breath = Math.sin(elapsed * 1.8);
     j.hips.position.y = THREE.MathUtils.lerp(j.hips.position.y, SEAT_HEIGHT, t);
 
-    slerpJoint(j.torso, -0.21 + breath * 0.022, 0, 0, t);
+    slerpJoint(j.torso, -0.175 + breath * 0.022, 0, 0, t);
 
     const scanWave = Math.sin(elapsed * 0.7) + 0.4 * Math.sin(elapsed * 1.9);
     slerpJoint(
@@ -520,18 +520,18 @@ export function createFigureController(gltfScene, { onInvestigate } = {}) {
       t
     );
 
-    // Thighs forward ~85 deg (-1.48 rad), knees bent ~86 deg (+1.50 rad) straight down
-    slerpJoint(j.leftUpperLeg, -1.48, 0.04, 0.12, t);
-    slerpJoint(j.rightUpperLeg, -1.48, -0.04, -0.12, t);
-    slerpJoint(j.leftLowerLeg, 1.50, 0, 0, t);
-    slerpJoint(j.rightLowerLeg, 1.50, 0, 0, t);
+    // Thighs forward 85 deg (-1.48 rad), knees bent 88 deg (+1.53 rad) straight down to carpet
+    slerpJoint(j.leftUpperLeg, -1.48, 0.04, 0.14, t);
+    slerpJoint(j.rightUpperLeg, -1.48, -0.04, -0.14, t);
+    slerpJoint(j.leftLowerLeg, 1.53, 0, 0, t);
+    slerpJoint(j.rightLowerLeg, 1.53, 0, 0, t);
 
-    // Arms resting on leather armrests, right forearm tapping lightly
+    // Arms widened slightly (-0.70 / +0.70) so elbows & forearms sit on top of armrests without clipping
     const tap = Math.sin(elapsed * 2.4) * 0.04;
-    slerpJoint(j.leftUpperArm, -0.18 + breath * 0.015, 0, -0.58, t);
-    slerpJoint(j.rightUpperArm, -0.18 + breath * 0.015, 0, 0.58, t);
-    slerpJoint(j.leftLowerArm, -0.82, 0, 0, t);
-    slerpJoint(j.rightLowerArm, -0.82 + tap, 0, 0, t);
+    slerpJoint(j.leftUpperArm, -0.15 + breath * 0.015, 0, -0.70, t);
+    slerpJoint(j.rightUpperArm, -0.15 + breath * 0.015, 0, 0.70, t);
+    slerpJoint(j.leftLowerArm, -0.78, 0, 0, t);
+    slerpJoint(j.rightLowerArm, -0.78 + tap, 0, 0, t);
   }
 
   /**
