@@ -5,6 +5,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { createFigureController } from './figureRig.js';
 import { createUI, STYLE_META, GIFT_TYPES } from './ui.js';
 
 const container = document.getElementById('scene-container');
@@ -23,7 +24,7 @@ const camera = new THREE.PerspectiveCamera(
   0.1,
   120
 );
-camera.position.set(0, 4.2, 13.5);
+camera.position.set(0, 4.5, 15.2);
 
 const renderer = new THREE.WebGLRenderer({
   antialias: true,
@@ -49,7 +50,7 @@ composer.addPass(bloomPass);
 composer.addPass(new OutputPass());
 
 const controls = new OrbitControls(camera, renderer.domElement);
-controls.target.set(0, 3.6, 0);
+controls.target.set(0, 3.4, 0);
 controls.enableDamping = true;
 controls.dampingFactor = 0.05;
 controls.enablePan = false;
@@ -343,36 +344,16 @@ function loadChristmasTree() {
 loadChristmasTree();
 
 // ---------------------------------------------------------------------------
-// 5. Figure (Roblox DOORS) — Patrol & Easter Egg Interaction
+// 5. Figure (Roblox DOORS) — Santa Hat, Procedural Sitting & Patrol Rig
 // ---------------------------------------------------------------------------
-const PATROL_RADIUS = 5.3;
-const figureRoot = new THREE.Group();
-figureRoot.position.set(PATROL_RADIUS, 0, 0);
-scene.add(figureRoot);
-
-let figureMixer = null;
-let figureLoaded = false;
-let figureAngle = 0;
-let doorsBoostTimer = 0;
-const DOORS_BOOST_DURATION = 6.2; // seconds for 1 fast lap
+let figureController = null;
 
 function loadFigureModel() {
   gltfLoader.load(
     '/models/figure_doors_roblox.glb',
     (gltf) => {
-      const figure = gltf.scene;
-      normalizeModelToHeight(figure, 2.4);
-      tuneModelMaterials(figure, 0.68, 0.08);
-      figureRoot.add(figure);
-
-      if (gltf.animations && gltf.animations.length > 0) {
-        figureMixer = new THREE.AnimationMixer(figure);
-        for (const clip of gltf.animations) {
-          const action = figureMixer.clipAction(clip);
-          action.play();
-        }
-      }
-      figureLoaded = true;
+      figureController = createFigureController(gltf.scene);
+      scene.add(figureController.object3D);
     },
     undefined,
     (err) => {
@@ -384,14 +365,17 @@ function loadFigureModel() {
 loadFigureModel();
 
 function triggerDoorsEasterEgg(reason = 'button') {
-  if (doorsBoostTimer <= 0.2) {
+  const wasActive = figureController ? figureController.isAlertActive() : false;
+  if (figureController) {
+    figureController.triggerAlert(reason);
+  }
+  if (!wasActive) {
     const msg =
       reason === 'gift'
         ? '👁️ Figure đã nghe thấy tiếng mở hộp quà...'
-        : '👁️ Figure đã nghe thấy tiếng động! Đang chạy quanh cây...';
+        : '👁️ Figure đã nghe thấy tiếng động! Đang đứng dậy tuần tra...';
     ui.showToast(msg);
   }
-  doorsBoostTimer = DOORS_BOOST_DURATION;
 }
 
 // ---------------------------------------------------------------------------
@@ -687,7 +671,6 @@ socket.on('gift:added', (gift) => {
 // ---------------------------------------------------------------------------
 const clock = new THREE.Clock();
 const projVec = new THREE.Vector3();
-const lookTarget = new THREE.Vector3();
 
 function updateLabels() {
   const width = window.innerWidth;
@@ -737,8 +720,8 @@ function animate() {
     posAttr.needsUpdate = true;
   }
 
-  // 2. Update Champagne LED Garland & Tree Lights (pulse warmly during DOORS Easter Egg)
-  const isDoorsActive = doorsBoostTimer > 0;
+  // 2. Update Champagne LED Garland & Tree Lights (pulse warmly during DOORS Alert)
+  const isDoorsActive = figureController ? figureController.isAlertActive() : false;
   for (const bulb of ledBulbs) {
     if (isDoorsActive) {
       const flash = 0.7 + 1.8 * Math.abs(Math.sin(elapsed * 9.5 + bulb.phase));
@@ -753,32 +736,9 @@ function animate() {
       : 1.45 + 0.12 * Math.sin(elapsed * 1.5 + i);
   }
 
-  // 3. Update Figure (Roblox DOORS) Patrol + AnimationMixer
-  if (figureLoaded) {
-    if (doorsBoostTimer > 0) {
-      doorsBoostTimer = Math.max(0, doorsBoostTimer - delta);
-    }
-    const angularSpeed = doorsBoostTimer > 0 ? 1.12 : 0.24;
-    const animSpeed = doorsBoostTimer > 0 ? 2.1 : 1.0;
-
-    if (figureMixer) {
-      figureMixer.timeScale = animSpeed;
-      figureMixer.update(delta);
-    }
-
-    figureAngle += angularSpeed * delta;
-    const fx = Math.cos(figureAngle) * PATROL_RADIUS;
-    const fz = Math.sin(figureAngle) * PATROL_RADIUS;
-    figureRoot.position.set(fx, 0, fz);
-
-    // Face forward along circular tangent
-    const nextAngle = figureAngle + 0.06;
-    lookTarget.set(
-      Math.cos(nextAngle) * PATROL_RADIUS,
-      0,
-      Math.sin(nextAngle) * PATROL_RADIUS
-    );
-    figureRoot.lookAt(lookTarget);
+  // 3. Update Figure (Roblox DOORS) Procedural Sitting / Alert Patrol Rig
+  if (figureController) {
+    figureController.update(delta, elapsed);
   }
 
   controls.update();
