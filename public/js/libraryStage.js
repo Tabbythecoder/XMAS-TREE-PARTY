@@ -8,7 +8,7 @@ function createVelvetRugTexture() {
   const ctx = canvas.getContext('2d');
 
   const grad = ctx.createRadialGradient(128, 128, 16, 128, 128, 128);
-  grad.addColorStop(0, '#6e141a');
+  grad.addColorStop(0, '#6b141a');
   grad.addColorStop(0.84, '#520f14');
   grad.addColorStop(1, '#3b0a0e');
   ctx.fillStyle = grad;
@@ -31,35 +31,42 @@ function createVelvetRugTexture() {
   return tex;
 }
 
-function buildMergedMesh(bucket, material) {
-  if (bucket.positions.length === 0) return null;
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(bucket.positions, 3));
-  if (bucket.normals.length > 0) {
-    geo.setAttribute('normal', new THREE.Float32BufferAttribute(bucket.normals, 3));
-  } else {
-    geo.computeVertexNormals();
-  }
-  if (bucket.colors) {
-    geo.setAttribute('color', new THREE.Float32BufferAttribute(bucket.colors, 3));
-  }
-  const mesh = new THREE.Mesh(geo, material);
-  mesh.castShadow = false;
-  mesh.receiveShadow = false;
-  return mesh;
-}
-
 /**
- * Loads /models/roblox_doors-room_50.glb, strips static entities / center-lobby clutter,
- * culls far/tiny geometry, and merges the entire room into 3 fast MeshLambertMaterial draw calls
- * for rock-solid 60 FPS.
+ * Lightweight, 60-FPS circular oak & crimson-velvet stage at y = 0
+ * for the Christmas tree, gifts, leather armchair, and Figure.
  */
 export function buildLibraryStage(scene) {
   const stageGroup = new THREE.Group();
 
+  // Warm dark oak circular floor platform (radius 9, top flush at y = 0)
+  const oakPlatform = new THREE.Mesh(
+    new THREE.CylinderGeometry(9.0, 9.4, 0.24, 64),
+    new THREE.MeshStandardMaterial({
+      color: 0x231710,
+      roughness: 0.8,
+      metalness: 0.04,
+    })
+  );
+  oakPlatform.position.y = -0.12;
+  stageGroup.add(oakPlatform);
+
+  // Subtle brass rim around the oak stage
+  const rim = new THREE.Mesh(
+    new THREE.RingGeometry(8.85, 9.02, 64),
+    new THREE.MeshBasicMaterial({
+      color: 0xc59b27,
+      transparent: true,
+      opacity: 0.35,
+      side: THREE.DoubleSide,
+    })
+  );
+  rim.rotation.x = -Math.PI / 2;
+  rim.position.y = 0.004;
+  stageGroup.add(rim);
+
   // Royal Crimson Velvet Rug with Gold Trim centered under tree & gifts
   const rug = new THREE.Mesh(
-    new THREE.CircleGeometry(5.6, 48),
+    new THREE.CircleGeometry(5.6, 56),
     new THREE.MeshLambertMaterial({
       map: createVelvetRugTexture(),
     })
@@ -67,137 +74,6 @@ export function buildLibraryStage(scene) {
   rug.rotation.x = -Math.PI / 2;
   rug.position.y = 0.012;
   stageGroup.add(rug);
-
-  // Two warm candlelight PointLights illuminating the surrounding Door 50 bookshelves
-  const candleLightL = new THREE.PointLight(0xfbbf24, 1.8, 18, 1.35);
-  candleLightL.position.set(-6.5, 3.6, -6.5);
-  stageGroup.add(candleLightL);
-
-  const candleLightR = new THREE.PointLight(0xfbbf24, 1.8, 18, 1.35);
-  candleLightR.position.set(6.5, 3.6, -6.5);
-  stageGroup.add(candleLightR);
-
-  const loader = new GLTFLoader();
-  loader.load(
-    '/models/roblox_doors-room_50.glb',
-    (gltf) => {
-      const room = gltf.scene;
-      room.scale.setScalar(0.36);
-      room.position.set(0, -38.0, -51.0);
-      room.updateMatrixWorld(true);
-
-      const floorBucket = { positions: [], normals: [] };
-      const structBucket = { positions: [], normals: [] };
-      const bookBucket = { positions: [], normals: [], colors: [] };
-
-      const bookPalette = [
-        new THREE.Color(0x7f1d1d),
-        new THREE.Color(0x14532d),
-        new THREE.Color(0x1e3a8a),
-        new THREE.Color(0x78350f),
-        new THREE.Color(0xd6c7a9),
-      ];
-
-      const vA = new THREE.Vector3();
-      const vB = new THREE.Vector3();
-      const vC = new THREE.Vector3();
-      const nA = new THREE.Vector3();
-      const nB = new THREE.Vector3();
-      const nC = new THREE.Vector3();
-      const edge1 = new THREE.Vector3();
-      const edge2 = new THREE.Vector3();
-
-      const entityNameRe = /figure|monster|rig|character|entity/i;
-
-      room.traverse((child) => {
-        if (!child.isMesh || !child.geometry) return;
-        if (entityNameRe.test(child.name || '')) {
-          child.visible = false;
-          return;
-        }
-
-        const geo = child.geometry;
-        const pos = geo.getAttribute('position');
-        if (!pos) return;
-        const norm = geo.getAttribute('normal');
-        const index = geo.getIndex();
-        const normalMat = new THREE.Matrix3().getNormalMatrix(child.matrixWorld);
-        const triCount = index ? index.count / 3 : pos.count / 3;
-
-        for (let t = 0; t < triCount; t++) {
-          const i0 = index ? index.getX(t * 3) : t * 3;
-          const i1 = index ? index.getX(t * 3 + 1) : t * 3 + 1;
-          const i2 = index ? index.getX(t * 3 + 2) : t * 3 + 2;
-
-          vA.fromBufferAttribute(pos, i0).applyMatrix4(child.matrixWorld);
-          vB.fromBufferAttribute(pos, i1).applyMatrix4(child.matrixWorld);
-          vC.fromBufferAttribute(pos, i2).applyMatrix4(child.matrixWorld);
-
-          const cx = (vA.x + vB.x + vC.x) / 3;
-          const cy = (vA.y + vB.y + vC.y) / 3;
-          const cz = (vA.z + vB.z + vC.z) / 3;
-          const radial = Math.hypot(cx, cz);
-
-          // Cull far outer walls/high ceiling (>22u or y>9.5) and below-floor basement (y<-0.3)
-          if (radial > 22 || cy > 9.5 || cy < -0.3) continue;
-
-          // Clear center lobby (r < 5.6) of any tables/chairs/static Figure above floor
-          if (radial < 5.6 && cy > 0.14) continue;
-
-          // Skip micro-triangles (< 0.04 edge) on upper shelves for performance
-          edge1.subVectors(vB, vA);
-          edge2.subVectors(vC, vA);
-          if (cy > 5.0 && edge1.lengthSq() < 0.002 && edge2.lengthSq() < 0.002) continue;
-
-          if (norm) {
-            nA.fromBufferAttribute(norm, i0).applyMatrix3(normalMat).normalize();
-            nB.fromBufferAttribute(norm, i1).applyMatrix3(normalMat).normalize();
-            nC.fromBufferAttribute(norm, i2).applyMatrix3(normalMat).normalize();
-          }
-
-          const avgNy = norm ? (nA.y + nB.y + nC.y) / 3 : 0;
-
-          let target = structBucket;
-          if (cy <= 0.22 && avgNy > 0.65) {
-            target = floorBucket;
-          } else if (cy > 0.65 && cy < 5.8 && Math.abs(avgNy) < 0.45) {
-            const hash = Math.abs(Math.floor(cx * 7.3 + cz * 5.7 + cy * 3.1));
-            if (hash % 3 !== 0) {
-              target = bookBucket;
-              const col = bookPalette[hash % bookPalette.length];
-              bookBucket.colors.push(col.r, col.g, col.b, col.r, col.g, col.b, col.r, col.g, col.b);
-            }
-          }
-
-          target.positions.push(vA.x, vA.y, vA.z, vB.x, vB.y, vB.z, vC.x, vC.y, vC.z);
-          if (norm) {
-            target.normals.push(nA.x, nA.y, nA.z, nB.x, nB.y, nB.z, nC.x, nC.y, nC.z);
-          }
-        }
-      });
-
-      const floorMesh = buildMergedMesh(
-        floorBucket,
-        new THREE.MeshLambertMaterial({ color: 0x2c1a10 })
-      );
-      const structMesh = buildMergedMesh(
-        structBucket,
-        new THREE.MeshLambertMaterial({ color: 0x241710 })
-      );
-      const bookMesh = buildMergedMesh(
-        bookBucket,
-        new THREE.MeshLambertMaterial({ vertexColors: true })
-      );
-
-      if (floorMesh) stageGroup.add(floorMesh);
-      if (structMesh) stageGroup.add(structMesh);
-      if (bookMesh) stageGroup.add(bookMesh);
-    },
-    undefined,
-    (err) => {
-      console.error('[3D] Failed to load roblox_doors-room_50.glb:', err);
-    }
-  );
 
   scene.add(stageGroup);
   return stageGroup;

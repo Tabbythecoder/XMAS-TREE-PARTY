@@ -16,8 +16,8 @@ const labelsLayer = document.getElementById('labels-layer');
 // 1. Scene, Camera, Renderer, Post-Processing & Controls
 // ---------------------------------------------------------------------------
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x090d16);
-scene.fog = new THREE.FogExp2(0x090d16, 0.015);
+scene.background = new THREE.Color(0x070b14);
+scene.fog = new THREE.FogExp2(0x070b14, 0.016);
 
 const camera = new THREE.PerspectiveCamera(
   45,
