@@ -471,10 +471,10 @@ export function createFigureController(gltfScene, { onInvestigate } = {}) {
   const sound = new DoorsSoundSynth();
 
   // Default chair anchor (updated dynamically when big_leather_chair_outdated.glb loads)
-  const CHAIR_SEAT_POS = new THREE.Vector3(3.56, 0, 2.23);
-  let CHAIR_YAW = -0.58;
-  let SEAT_HEIGHT = 0.80;
-  const STAND_EXIT_POS = new THREE.Vector3(3.03, 0, 3.05);
+  const CHAIR_SEAT_POS = new THREE.Vector3(3.12, 0, 1.66);
+  let CHAIR_YAW = -0.45;
+  let SEAT_HEIGHT = 0.92;
+  const STAND_EXIT_POS = new THREE.Vector3(2.68, 0, 2.58);
 
   const ROAR_AFTER_STAND_DURATION = 0.65;
   const STAND_UP_DURATION = 1.0;
@@ -509,7 +509,7 @@ export function createFigureController(gltfScene, { onInvestigate } = {}) {
     const breath = Math.sin(elapsed * 1.8);
     j.hips.position.y = THREE.MathUtils.lerp(j.hips.position.y, SEAT_HEIGHT, t);
 
-    slerpJoint(j.torso, -0.175 + breath * 0.022, 0, 0, t);
+    slerpJoint(j.torso, -0.14 + breath * 0.022, 0, 0, t);
 
     const scanWave = Math.sin(elapsed * 0.7) + 0.4 * Math.sin(elapsed * 1.9);
     slerpJoint(
