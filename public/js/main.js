@@ -1,5 +1,9 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { createUI, STYLE_META, GIFT_TYPES } from './ui.js';
 
 const container = document.getElementById('scene-container');
@@ -27,8 +31,24 @@ const renderer = new THREE.WebGLRenderer({
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.15;
+renderer.toneMappingExposure = 1.08;
 container.appendChild(renderer.domElement);
+
+// Post-processing: EffectComposer + RenderPass + UnrealBloomPass + OutputPass
+const composer = new EffectComposer(renderer);
+const renderPass = new RenderPass(scene, camera);
+composer.addPass(renderPass);
+
+const bloomPass = new UnrealBloomPass(
+  new THREE.Vector2(window.innerWidth, window.innerHeight),
+  0.65, // strength
+  0.5,  // radius
+  0.75  // threshold
+);
+composer.addPass(bloomPass);
+
+const outputPass = new OutputPass();
+composer.addPass(outputPass);
 
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.target.set(0, 2.75, 0);
@@ -56,29 +76,32 @@ controls.addEventListener('end', () => {
 });
 
 // ---------------------------------------------------------------------------
-// 2. Lighting (Cozy Nordic Winter Night + Warm Core Tree Illumination)
+// 2. Lighting (Bright, Clear Nordic Illumination + 3 Inner Warm Core Lights)
 // ---------------------------------------------------------------------------
-const hemiLight = new THREE.HemisphereLight(0xcbd5e1, 0x3d2516, 0.95);
-scene.add(hemiLight);
-
-const ambientLight = new THREE.AmbientLight(0x94a3b8, 0.45);
+const ambientLight = new THREE.AmbientLight(0x475569, 1.4);
 scene.add(ambientLight);
 
-const starLight = new THREE.PointLight(0xffd27d, 2.2, 16, 1.4);
+const hemiLight = new THREE.HemisphereLight(0xe2e8f0, 0x5c3a21, 0.75);
+scene.add(hemiLight);
+
+const mainDirLight = new THREE.DirectionalLight(0xfff7ed, 2.2);
+mainDirLight.position.set(5, 11, 7);
+scene.add(mainDirLight);
+
+const rimLight = new THREE.DirectionalLight(0x38bdf8, 1.2);
+rimLight.position.set(-6, 6, -9);
+scene.add(rimLight);
+
+// 3 warm golden PointLights along the inner core of the tree
+[1.95, 3.65, 5.2].forEach((yPos) => {
+  const coreLight = new THREE.PointLight(0xfbbf24, 2.5, 11, 1.4);
+  coreLight.position.set(0, yPos, 0);
+  scene.add(coreLight);
+});
+
+const starLight = new THREE.PointLight(0xfde047, 2.0, 14, 1.4);
 starLight.position.set(0, 6.45, 0);
 scene.add(starLight);
-
-const warmCoreLight = new THREE.PointLight(0xffd27d, 3.4, 14, 1.35);
-warmCoreLight.position.set(0, 2.9, 0);
-scene.add(warmCoreLight);
-
-const moonLight = new THREE.DirectionalLight(0xe2e8f0, 1.0);
-moonLight.position.set(-6, 10, 7);
-scene.add(moonLight);
-
-const rimLight = new THREE.DirectionalLight(0x38bdf8, 0.3);
-rimLight.position.set(7, 5, -8);
-scene.add(rimLight);
 
 // ---------------------------------------------------------------------------
 // 3. Procedural Soft Glow Texture & Ground Stage
@@ -101,96 +124,85 @@ function createSoftGlowTexture(innerColor = 'rgba(255,255,255,1)', midColor = 'r
 
 const glowTexture = createSoftGlowTexture();
 
-// Subtle snowy ground disc under the tree
+// Smooth glowing snowy mound base under the tree & gifts
 function createGroundStage() {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d');
-  const grad = ctx.createRadialGradient(256, 256, 16, 256, 256, 256);
-  grad.addColorStop(0, 'rgba(30, 41, 59, 0.85)');
-  grad.addColorStop(0.55, 'rgba(15, 23, 42, 0.55)');
-  grad.addColorStop(1, 'rgba(7, 11, 20, 0)');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 512, 512);
-
-  const tex = new THREE.CanvasTexture(canvas);
-  const geo = new THREE.CircleGeometry(6.5, 64);
-  const mat = new THREE.MeshStandardMaterial({
-    map: tex,
-    transparent: true,
-    roughness: 0.92,
+  // Sculpted circular snow mound
+  const points = [
+    new THREE.Vector2(0, 0.12),
+    new THREE.Vector2(1.4, 0.11),
+    new THREE.Vector2(2.8, 0.08),
+    new THREE.Vector2(3.85, 0.03),
+    new THREE.Vector2(4.4, 0.0),
+  ];
+  const moundGeo = new THREE.LatheGeometry(points, 64);
+  const moundMat = new THREE.MeshStandardMaterial({
+    color: 0xdbeafe,
+    emissive: 0x1e293b,
+    emissiveIntensity: 0.35,
+    roughness: 0.85,
     metalness: 0.05,
-    depthWrite: false,
   });
-  const mesh = new THREE.Mesh(geo, mat);
-  mesh.rotation.x = -Math.PI / 2;
-  mesh.position.y = 0;
-  scene.add(mesh);
+  const mound = new THREE.Mesh(moundGeo, moundMat);
+  mound.position.y = -0.02;
+  scene.add(mound);
 
   // Subtle warm golden ring around base
-  const ringGeo = new THREE.RingGeometry(1.48, 1.52, 64);
+  const ringGeo = new THREE.RingGeometry(1.42, 1.47, 64);
   const ringMat = new THREE.MeshBasicMaterial({
     color: 0xfde68a,
     transparent: true,
-    opacity: 0.16,
+    opacity: 0.28,
     side: THREE.DoubleSide,
   });
   const ring = new THREE.Mesh(ringGeo, ringMat);
   ring.rotation.x = -Math.PI / 2;
-  ring.position.y = 0.01;
+  ring.position.y = 0.095;
   scene.add(ring);
 }
 createGroundStage();
 
 // ---------------------------------------------------------------------------
-// 4. Organic Nordic Pine Tree + Refined Spiral LEDs & Top Star
+// 4. High-Detail 3D Christmas Tree (InstancedMesh Pine Needles + Bloom LEDs)
 // ---------------------------------------------------------------------------
 const treeGroup = new THREE.Group();
 scene.add(treeGroup);
 
-const TREE_BASE_Y = 1.22; // ~19% exposed trunk height before lowest branch tier
-const TREE_HEIGHT = 4.8;  // Foliage spans y = 1.22 -> 6.02
+const TREE_BASE_Y = 1.38; // ~22% exposed trunk height above snowy base
+const TREE_HEIGHT = 4.88; // Reaches y = 6.26 right up to the star
 const TREE_BASE_RADIUS = 2.25;
 
+// Subtle ambient shimmer particles around the tree
 function createTreeParticles() {
-  const count = 1650;
+  const count = 900;
   const positions = new Float32Array(count * 3);
   const colors = new Float32Array(count * 3);
   const sizes = new Float32Array(count);
   const phases = new Float32Array(count);
 
   const palette = [
-    new THREE.Color(0xfde68a), // Champagne Gold
-    new THREE.Color(0xfde68a),
-    new THREE.Color(0xfffbeb), // Warm Ivory
-    new THREE.Color(0x10b981), // Subtle Pine Emerald Sparkle
-    new THREE.Color(0xe11d48), // Deep Ruby Accent
+    new THREE.Color(0xfde047),
+    new THREE.Color(0xfffbeb),
+    new THREE.Color(0xa7f3d0),
+    new THREE.Color(0xfb7185),
   ];
 
-  const spiralTurns = 8.5;
-
   for (let i = 0; i < count; i++) {
-    // Distribute by cone surface area so the apex never clumps into a white blob
     const t = 1 - Math.sqrt(1 - Math.random());
     const y = TREE_BASE_Y + t * TREE_HEIGHT;
-    const coneRadius = Math.max(0.16, TREE_BASE_RADIUS * Math.pow(1 - t, 0.92));
+    const coneRadius = Math.max(0.22, TREE_BASE_RADIUS * Math.pow(1 - t, 0.9)) + 0.14;
+    const angle = Math.random() * Math.PI * 2;
+    const r = coneRadius * (0.85 + Math.random() * 0.25);
 
-    const strandOffset = (i % 3) * ((Math.PI * 2) / 3);
-    const angle = t * Math.PI * 2 * spiralTurns + strandOffset + (Math.random() - 0.5) * 0.65;
-    const radialJitter = coneRadius * (0.78 + Math.random() * 0.28);
-
-    positions[i * 3] = Math.cos(angle) * radialJitter;
-    positions[i * 3 + 1] = y + (Math.random() - 0.5) * 0.14;
-    positions[i * 3 + 2] = Math.sin(angle) * radialJitter;
+    positions[i * 3] = Math.cos(angle) * r;
+    positions[i * 3 + 1] = y + (Math.random() - 0.5) * 0.18;
+    positions[i * 3 + 2] = Math.sin(angle) * r;
 
     const color = palette[Math.floor(Math.random() * palette.length)];
     colors[i * 3] = color.r;
     colors[i * 3 + 1] = color.g;
     colors[i * 3 + 2] = color.b;
 
-    // Taper particle size down toward the apex
-    sizes[i] = (10 + Math.random() * 11) * (1.0 - 0.55 * t);
+    sizes[i] = (7 + Math.random() * 7) * (1.0 - 0.5 * t);
     phases[i] = Math.random() * Math.PI * 2;
   }
 
@@ -217,7 +229,7 @@ function createTreeParticles() {
 
       void main() {
         vColor = aColor;
-        float twinkle = 0.62 + 0.38 * sin(uTime * 1.9 + aPhase);
+        float twinkle = 0.55 + 0.45 * sin(uTime * 2.2 + aPhase);
         vAlpha = twinkle;
         vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
         gl_PointSize = aSize * twinkle * uPixelRatio * (10.0 / max(-mvPosition.z, 1.0));
@@ -232,7 +244,7 @@ function createTreeParticles() {
       void main() {
         vec4 tex = texture2D(uTexture, gl_PointCoord);
         if (tex.a < 0.02) discard;
-        gl_FragColor = vec4(vColor, tex.a * vAlpha * 0.68);
+        gl_FragColor = vec4(vColor, tex.a * vAlpha * 0.58);
       }
     `,
     transparent: true,
@@ -247,215 +259,271 @@ function createTreeParticles() {
 
 const treeShaderMat = createTreeParticles();
 
-// ---------------------------------------------------------------------------
-// 4b. Organic Nordic Pine Core (Exposed Trunk, Tiered Drooping Branches & Foliage)
-// ---------------------------------------------------------------------------
-function createOrganicFoliageGeometry(seed = 0) {
-  const geo = new THREE.IcosahedronGeometry(0.42, 1);
-  const pos = geo.attributes.position;
-  for (let i = 0; i < pos.count; i++) {
-    const vx = pos.getX(i);
-    const vy = pos.getY(i);
-    const vz = pos.getZ(i);
-    const noise =
-      1 +
-      0.18 * Math.sin(vx * 7.3 + seed) +
-      0.14 * Math.cos(vz * 6.7 + seed * 1.7) +
-      0.12 * Math.sin(vy * 8.1);
-    // Flatten slightly vertically and elongate into a pine bough tuft
-    pos.setXYZ(i, vx * noise * 1.15, vy * noise * 0.56, vz * noise * 1.32);
+function createBarkTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#5c3a21';
+  ctx.fillRect(0, 0, 256, 256);
+
+  for (let i = 0; i < 320; i++) {
+    const x = Math.random() * 256;
+    const y = Math.random() * 256;
+    const h = 18 + Math.random() * 44;
+    ctx.strokeStyle = i % 2 === 0 ? 'rgba(42, 24, 12, 0.55)' : 'rgba(122, 82, 48, 0.4)';
+    ctx.lineWidth = 1.5 + Math.random() * 2;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + (Math.random() - 0.5) * 4, y + h);
+    ctx.stroke();
   }
-  geo.computeVertexNormals();
-  return geo;
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(2, 4);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
 }
 
-function createOrganicPineTree() {
-  const pineGroup = new THREE.Group();
+let ledBulbMesh = null;
+let ledBulbBaseColors = [];
+let ledBulbCount = 0;
 
-  // 1. Exposed Wood Trunk (#3D2516, roughness 0.9)
+function createHighDetailPineTree() {
+  const pineGroup = new THREE.Group();
+  const barkTex = createBarkTexture();
+
+  // 1. Textured Wood Trunk (#5C3A21, roughness 0.75)
   const trunkMat = new THREE.MeshStandardMaterial({
-    color: 0x3d2516,
-    roughness: 0.9,
-    metalness: 0.04,
+    color: 0xffffff,
+    map: barkTex,
+    roughness: 0.75,
+    metalness: 0.05,
   });
   const trunk = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.08, 0.28, 5.5, 16),
+    new THREE.CylinderGeometry(0.06, 0.27, 5.95, 16),
     trunkMat
   );
-  trunk.position.y = 2.75;
+  trunk.position.y = 2.98;
   pineGroup.add(trunk);
 
-  // Subtle root flare grounding the trunk
   const rootFlare = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.24, 0.38, 0.42, 16),
+    new THREE.CylinderGeometry(0.24, 0.4, 0.38, 16),
     trunkMat
   );
-  rootFlare.position.y = 0.21;
+  rootFlare.position.y = 0.22;
   pineGroup.add(rootFlare);
 
-  // 2. Tiered Branches & Organic Foliage Clusters
-  const foliageMaterials = [
-    new THREE.MeshStandardMaterial({
-      color: 0x1c2e24,
-      emissive: 0x0d1912,
-      emissiveIntensity: 0.32,
-      roughness: 0.88,
-      metalness: 0.04,
-    }),
-    new THREE.MeshStandardMaterial({
-      color: 0x22382c,
-      emissive: 0x0f1d15,
-      emissiveIntensity: 0.28,
-      roughness: 0.88,
-      metalness: 0.04,
-    }),
-    new THREE.MeshStandardMaterial({
-      color: 0x2d241e,
-      emissive: 0x16110d,
-      emissiveIntensity: 0.24,
-      roughness: 0.9,
-      metalness: 0.04,
-    }),
-  ];
-
-  const foliageGeos = [
-    createOrganicFoliageGeometry(1.1),
-    createOrganicFoliageGeometry(2.7),
-    createOrganicFoliageGeometry(4.3),
-  ];
-
-  const branchStemGeo = new THREE.CylinderGeometry(0.022, 0.048, 1, 7);
+  // 2. 12 Branch Tiers (Golden Angle) + 4,200 InstancedMesh Pine Needles
+  const branchStemGeo = new THREE.CylinderGeometry(0.015, 0.042, 1, 6);
   branchStemGeo.translate(0, 0.5, 0);
-  branchStemGeo.rotateX(Math.PI / 2); // Align along +Z
+  branchStemGeo.rotateX(Math.PI / 2);
 
-  const tierCount = 9;
+  const needleTransforms = [];
+  const needleColors = [];
+
+  const cInnerPine = new THREE.Color(0x1e5631);
+  const cMidPine = new THREE.Color(0x287041);
+  const cFrostTip = new THREE.Color(0xa7f3d0);
+  const cSnowTip = new THREE.Color(0xe2e8f0);
+
+  const goldenAngle = 2.39996323;
+  const tierCount = 12;
+  const dummy = new THREE.Object3D();
+
   for (let tier = 0; tier < tierCount; tier++) {
     const t = tier / (tierCount - 1); // 0 (bottom) -> 1 (top)
-    const y = TREE_BASE_Y + t * (TREE_HEIGHT - 0.35);
-    const branchLength = 2.05 * (1 - t * 0.82);
-    const branchesInTier = Math.max(4, Math.round(9 - t * 5));
-    const tierAngleOffset = tier * 0.68;
-
-    // Lower branches droop gently downward; upper ones tilt slightly upward
-    const droopPitch = 0.26 * (1 - t * 1.45);
+    const y = TREE_BASE_Y + t * (TREE_HEIGHT - 0.14);
+    const branchLength = 2.18 * (1 - t * 0.87);
+    const branchesInTier = Math.max(5, Math.round(11 - t * 6));
+    const droopPitch = 0.24 * (1 - t * 1.45);
 
     for (let b = 0; b < branchesInTier; b++) {
       const yaw =
-        tierAngleOffset +
+        tier * goldenAngle +
         (b / branchesInTier) * Math.PI * 2 +
-        ((b % 2 === 0 ? 1 : -1) * 0.08);
+        (Math.random() - 0.5) * 0.12;
 
       const branchPivot = new THREE.Group();
       branchPivot.position.set(0, y, 0);
       branchPivot.rotation.y = yaw;
       branchPivot.rotation.x = droopPitch;
 
-      // Inner wooden branch stem
       const stem = new THREE.Mesh(branchStemGeo, trunkMat);
-      stem.scale.set(1, 1, branchLength * 0.92);
+      stem.scale.set(1, 1, branchLength * 0.94);
       branchPivot.add(stem);
-
-      // Foliage tufts layered along the branch
-      const clusterCount = t < 0.55 ? 4 : 3;
-      for (let c = 0; c < clusterCount; c++) {
-        const frac = (c + 1) / clusterCount;
-        const geo = foliageGeos[(tier + b + c) % foliageGeos.length];
-        const mat = foliageMaterials[(tier + c) % foliageMaterials.length];
-        const tuft = new THREE.Mesh(geo, mat);
-
-        const tuftScale = (1.05 - frac * 0.35) * (1.0 - t * 0.52);
-        tuft.scale.set(tuftScale * 1.12, tuftScale * 0.95, tuftScale * 1.08);
-        tuft.position.set(
-          ((c % 2 === 0 ? 1 : -1) * 0.06) * (1 - t),
-          0.03 * (1 - frac),
-          branchLength * (0.28 + frac * 0.68)
-        );
-        tuft.rotation.y = (c - 1) * 0.35;
-        branchPivot.add(tuft);
-      }
-
       pineGroup.add(branchPivot);
+      branchPivot.updateMatrixWorld(true);
+
+      // Scatter sharp pine needle sprigs along the branch & side sub-twigs
+      const sprigsPerBranch = Math.round(48 * (1 - t * 0.62));
+      for (let s = 0; s < sprigsPerBranch; s++) {
+        const along = 0.14 + Math.pow(s / sprigsPerBranch, 0.85) * 0.88;
+        const spread = (1 - along * 0.45) * 0.28 * (1 - t * 0.45);
+        const sideSign = s % 2 === 0 ? 1 : -1;
+
+        const localPos = new THREE.Vector3(
+          sideSign * (0.04 + Math.random() * spread),
+          (Math.random() - 0.35) * 0.16 * (1 - t * 0.35),
+          branchLength * along
+        );
+        localPos.applyMatrix4(branchPivot.matrixWorld);
+
+        dummy.position.copy(localPos);
+        dummy.rotation.set(
+          droopPitch + (Math.random() - 0.5) * 0.95,
+          yaw + sideSign * (0.45 + Math.random() * 0.65),
+          (Math.random() - 0.5) * 0.85
+        );
+        const nScale = (0.85 + Math.random() * 0.55) * (1 - t * 0.38);
+        dummy.scale.set(nScale, nScale * (0.9 + Math.random() * 0.35), nScale);
+        dummy.updateMatrix();
+        needleTransforms.push(dummy.matrix.clone());
+
+        // Color gradient: lush green core -> frosted silver-mint tips
+        const col = new THREE.Color();
+        if (along < 0.52) {
+          col.copy(cInnerPine).lerp(cMidPine, along / 0.52);
+        } else {
+          const tipFrac = (along - 0.52) / 0.48;
+          col.copy(cMidPine).lerp(tipFrac > 0.65 ? cSnowTip : cFrostTip, tipFrac * 0.78);
+        }
+        needleColors.push(col);
+      }
     }
   }
 
-  // Soft pine leader tuft at the apex
-  const topTuft = new THREE.Mesh(foliageGeos[0], foliageMaterials[0]);
-  topTuft.scale.set(0.45, 0.72, 0.45);
-  topTuft.position.y = TREE_BASE_Y + TREE_HEIGHT - 0.12;
-  pineGroup.add(topTuft);
-
-  // 3. Refined Spiral LED Garland hugging branch tips
-  const bulbCount = 112;
-  const bulbPositions = new Float32Array(bulbCount * 3);
-  const bulbColors = new Float32Array(bulbCount * 3);
-  const garlandTurns = 6.0;
-
-  const cChampagne = new THREE.Color(0xfde68a);
-  const cWarmWhite = new THREE.Color(0xfffbeb);
-  const cCrimson = new THREE.Color(0xe11d48);
-
-  for (let i = 0; i < bulbCount; i++) {
-    const t = i / (bulbCount - 1);
-    const y = TREE_BASE_Y + 0.05 + t * (TREE_HEIGHT - 0.25);
-    const r = Math.max(0.2, 2.08 * (1 - t * 0.88)) + 0.06;
-    const angle = t * Math.PI * 2 * garlandTurns;
-
-    bulbPositions[i * 3] = Math.cos(angle) * r;
-    bulbPositions[i * 3 + 1] = y;
-    bulbPositions[i * 3 + 2] = Math.sin(angle) * r;
-
-    const col = i % 9 === 0 ? cCrimson : i % 3 === 0 ? cWarmWhite : cChampagne;
-    bulbColors[i * 3] = col.r;
-    bulbColors[i * 3 + 1] = col.g;
-    bulbColors[i * 3 + 2] = col.b;
+  // Top crown sprigs right up to the star base
+  for (let i = 0; i < 65; i++) {
+    const angle = i * goldenAngle;
+    const r = 0.04 + (i / 65) * 0.18;
+    const yTop = TREE_BASE_Y + TREE_HEIGHT - 0.28 + (1 - i / 65) * 0.25;
+    dummy.position.set(Math.cos(angle) * r, yTop, Math.sin(angle) * r);
+    dummy.rotation.set(0.35, angle, 0.2);
+    dummy.scale.setScalar(0.55);
+    dummy.updateMatrix();
+    needleTransforms.push(dummy.matrix.clone());
+    needleColors.push(i % 3 === 0 ? cFrostTip : cMidPine);
   }
 
-  const garlandGeo = new THREE.BufferGeometry();
-  garlandGeo.setAttribute('position', new THREE.BufferAttribute(bulbPositions, 3));
-  garlandGeo.setAttribute('color', new THREE.BufferAttribute(bulbColors, 3));
-  const garlandMat = new THREE.PointsMaterial({
-    size: 0.16,
-    map: glowTexture,
-    vertexColors: true,
-    transparent: true,
-    opacity: 0.9,
-    depthWrite: false,
-    blending: THREE.AdditiveBlending,
+  // Sharp 4-sided pine needle sprig geometry
+  const sprigGeo = new THREE.ConeGeometry(0.042, 0.34, 4, 1);
+  sprigGeo.translate(0, 0.14, 0);
+  const sprigMat = new THREE.MeshStandardMaterial({
+    roughness: 0.62,
+    metalness: 0.08,
   });
-  pineGroup.add(new THREE.Points(garlandGeo, garlandMat));
 
-  // 4. Fixed Glossy Glass Baubles nestled on the branch tips
-  const baubleColors = [0xe11d48, 0xfde68a, 0xfffbeb, 0xf59e0b];
-  const baubleGeo = new THREE.SphereGeometry(0.105, 18, 18);
-  const goldenAngle = 2.39996323;
-  for (let i = 0; i < 16; i++) {
-    const t = 0.08 + (i / 16) * 0.76;
-    const y = TREE_BASE_Y + t * (TREE_HEIGHT - 0.35);
-    const r = Math.max(0.28, 1.98 * (1 - t * 0.86));
-    const angle = i * goldenAngle + 0.35;
-    const color = baubleColors[i % baubleColors.length];
+  const needlesMesh = new THREE.InstancedMesh(sprigGeo, sprigMat, needleTransforms.length);
+  for (let i = 0; i < needleTransforms.length; i++) {
+    needlesMesh.setMatrixAt(i, needleTransforms[i]);
+    needlesMesh.setColorAt(i, needleColors[i]);
+  }
+  needlesMesh.instanceMatrix.needsUpdate = true;
+  if (needlesMesh.instanceColor) needlesMesh.instanceColor.needsUpdate = true;
+  pineGroup.add(needlesMesh);
 
-    const baubleMat = new THREE.MeshStandardMaterial({
-      color,
-      emissive: color,
-      emissiveIntensity: 0.25,
-      roughness: 0.14,
-      metalness: 0.82,
+  // 3. Golden Spiral Ribbon Garland
+  const ribbonPoints = [];
+  const ribbonTurns = 5.5;
+  for (let i = 0; i <= 140; i++) {
+    const t = i / 140;
+    const y = TREE_BASE_Y + 0.08 + t * (TREE_HEIGHT - 0.2);
+    const r = Math.max(0.18, TREE_BASE_RADIUS * (1 - t * 0.89)) + 0.04;
+    const angle = t * Math.PI * 2 * ribbonTurns;
+    ribbonPoints.push(new THREE.Vector3(Math.cos(angle) * r, y, Math.sin(angle) * r));
+  }
+  const ribbonCurve = new THREE.CatmullRomCurve3(ribbonPoints);
+  const ribbonGeo = new THREE.TubeGeometry(ribbonCurve, 140, 0.022, 6, false);
+  const ribbonMat = new THREE.MeshStandardMaterial({
+    color: 0xfde68a,
+    emissive: 0xb45309,
+    emissiveIntensity: 0.38,
+    metalness: 0.88,
+    roughness: 0.2,
+  });
+  pineGroup.add(new THREE.Mesh(ribbonGeo, ribbonMat));
+
+  // 4. Two Smooth Spiral LED Garlands (~250 Emissive Bulbs with Bloom)
+  const bulbsPerStrand = 126;
+  ledBulbCount = bulbsPerStrand * 2;
+  const bulbGeo = new THREE.SphereGeometry(0.036, 8, 8);
+  const bulbMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    emissive: 0xffffff,
+    emissiveIntensity: 2.5,
+    roughness: 0.15,
+    metalness: 0.1,
+  });
+
+  ledBulbMesh = new THREE.InstancedMesh(bulbGeo, bulbMat, ledBulbCount);
+  ledBulbBaseColors = [];
+
+  const cGold = new THREE.Color(0xfde047);
+  const cPearl = new THREE.Color(0xffffff);
+  const cRuby = new THREE.Color(0xfb7185);
+
+  let idx = 0;
+  for (let strand = 0; strand < 2; strand++) {
+    const strandPhase = strand * Math.PI;
+    const turns = 6.5;
+    for (let i = 0; i < bulbsPerStrand; i++) {
+      const t = i / (bulbsPerStrand - 1);
+      const y = TREE_BASE_Y + 0.05 + t * (TREE_HEIGHT - 0.15);
+      const r = Math.max(0.16, TREE_BASE_RADIUS * (1 - t * 0.89)) + 0.07;
+      const angle = t * Math.PI * 2 * turns + strandPhase;
+
+      dummy.position.set(Math.cos(angle) * r, y, Math.sin(angle) * r);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.setScalar(1);
+      dummy.updateMatrix();
+      ledBulbMesh.setMatrixAt(idx, dummy.matrix);
+
+      const baseCol = i % 7 === 0 ? cRuby : i % 3 === 0 ? cPearl : cGold;
+      ledBulbBaseColors.push(baseCol.clone());
+      ledBulbMesh.setColorAt(idx, baseCol);
+      idx++;
+    }
+  }
+  ledBulbMesh.instanceMatrix.needsUpdate = true;
+  if (ledBulbMesh.instanceColor) ledBulbMesh.instanceColor.needsUpdate = true;
+  pineGroup.add(ledBulbMesh);
+
+  // 5. Glossy Metallic/Glass Baubles (MeshPhysicalMaterial with clearcoat)
+  const baublePalette = [0xfde047, 0xbe123c, 0xe2e8f0, 0xf59e0b];
+  const baubleGeo = new THREE.SphereGeometry(0.105, 20, 20);
+  for (let i = 0; i < 20; i++) {
+    const t = 0.06 + (i / 20) * 0.8;
+    const y = TREE_BASE_Y + t * (TREE_HEIGHT - 0.25);
+    const r = Math.max(0.24, TREE_BASE_RADIUS * (1 - t * 0.88)) - 0.02;
+    const angle = i * goldenAngle + 0.4;
+    const col = baublePalette[i % baublePalette.length];
+
+    const baubleMat = new THREE.MeshPhysicalMaterial({
+      color: col,
+      emissive: col,
+      emissiveIntensity: 0.18,
+      metalness: 0.85,
+      roughness: 0.15,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.1,
     });
     const bauble = new THREE.Mesh(baubleGeo, baubleMat);
-    bauble.position.set(Math.cos(angle) * r, y - 0.08, Math.sin(angle) * r);
+    bauble.position.set(Math.cos(angle) * r, y - 0.06, Math.sin(angle) * r);
     pineGroup.add(bauble);
   }
 
   treeGroup.add(pineGroup);
 }
 
-createOrganicPineTree();
+createHighDetailPineTree();
 
-// Top 3D Glowing Star (Crisp & Balanced Halo)
+// Top 3D Glowing Star (Triggers crisp UnrealBloom)
 function createTopStar() {
   const starGroup = new THREE.Group();
-  starGroup.position.set(0, TREE_BASE_Y + TREE_HEIGHT + 0.22, 0);
+  starGroup.position.set(0, TREE_BASE_Y + TREE_HEIGHT + 0.2, 0);
 
   const shape = new THREE.Shape();
   const outerR = 0.34;
@@ -484,27 +552,14 @@ function createTopStar() {
 
   const starMat = new THREE.MeshStandardMaterial({
     color: 0xfef3c7,
-    emissive: 0xf59e0b,
-    emissiveIntensity: 1.15,
-    roughness: 0.2,
-    metalness: 0.8,
+    emissive: 0xfde047,
+    emissiveIntensity: 2.2,
+    roughness: 0.18,
+    metalness: 0.75,
   });
 
   const starMesh = new THREE.Mesh(extrudeGeo, starMat);
   starGroup.add(starMesh);
-
-  // Balanced Halo around star (won't wash out into a white blob)
-  const haloMat = new THREE.SpriteMaterial({
-    map: glowTexture,
-    color: 0xfde68a,
-    transparent: true,
-    opacity: 0.46,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-  });
-  const halo = new THREE.Sprite(haloMat);
-  halo.scale.set(1.35, 1.35, 1);
-  starGroup.add(halo);
 
   treeGroup.add(starGroup);
   return starGroup;
@@ -809,7 +864,7 @@ function computeGiftPlacement(isOrnament) {
   const radius = 1.95 + ring * 0.78 + (idx % 2) * 0.18;
   const angle = idx * goldenAngle;
   return {
-    position: new THREE.Vector3(Math.cos(angle) * radius, 0, Math.sin(angle) * radius),
+    position: new THREE.Vector3(Math.cos(angle) * radius, 0.075, Math.sin(angle) * radius),
     rotationY: angle + Math.PI * 0.15,
   };
 }
@@ -1113,9 +1168,20 @@ function animate() {
     burst.points.material.opacity = 1 - progress;
   }
 
+  // Gentle wave twinkle on spiral LED bulbs
+  if (ledBulbMesh && ledBulbMesh.instanceColor) {
+    const tempCol = new THREE.Color();
+    for (let i = 0; i < ledBulbCount; i++) {
+      const wave = 0.58 + 0.55 * Math.sin(elapsed * 2.6 + i * 0.35);
+      tempCol.copy(ledBulbBaseColors[i]).multiplyScalar(wave);
+      ledBulbMesh.setColorAt(i, tempCol);
+    }
+    ledBulbMesh.instanceColor.needsUpdate = true;
+  }
+
   controls.update();
   updateFloatingLabels();
-  renderer.render(scene, camera);
+  composer.render();
 }
 
 window.addEventListener('resize', () => {
@@ -1123,6 +1189,8 @@ window.addEventListener('resize', () => {
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  composer.setSize(window.innerWidth, window.innerHeight);
+  bloomPass.setSize(window.innerWidth, window.innerHeight);
   treeShaderMat.uniforms.uPixelRatio.value = Math.min(window.devicePixelRatio, 2);
 });
 
