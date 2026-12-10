@@ -18,7 +18,6 @@ export function createSantaHat() {
     metalness: 0.0,
   });
 
-  // Fluffy white brim ring + fur puffs
   const brim = new THREE.Mesh(new THREE.TorusGeometry(0.185, 0.048, 12, 28), whiteFurMat);
   brim.rotation.x = Math.PI / 2;
   hatGroup.add(brim);
@@ -30,12 +29,10 @@ export function createSantaHat() {
     hatGroup.add(puff);
   }
 
-  // Lower cone body
   const baseCone = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.178, 0.18, 20), redVelvetMat);
   baseCone.position.set(0, 0.09, 0);
   hatGroup.add(baseCone);
 
-  // Mid bend segment for smooth natural droop
   const midGroup = new THREE.Group();
   midGroup.position.set(0.01, 0.17, 0);
   midGroup.rotation.z = -0.34;
@@ -45,7 +42,6 @@ export function createSantaHat() {
   midCone.position.set(0, 0.06, 0);
   midGroup.add(midCone);
 
-  // Upper drooping tip + white pom-pom
   const tipGroup = new THREE.Group();
   tipGroup.position.set(0.01, 0.12, 0);
   tipGroup.rotation.z = -0.52;
@@ -68,12 +64,20 @@ export function createSantaHat() {
 }
 
 /**
- * Web Audio API synthesizer for DOORS-style heavy thud + raspy low roar + footsteps.
- * Lazily initializes AudioContext on user gesture so browsers never block or throw.
+ * Web Audio API synthesizer for DOORS Figure Scream (multi-layer distorted roar + library echo)
+ * and heavy wooden floor footsteps. Unlocks AudioContext on any page click.
  */
 export class DoorsSoundSynth {
   constructor() {
     this.ctx = null;
+    this._distortionCurve = null;
+    this._noiseBuffer = null;
+
+    const unlock = () => {
+      this._ensureCtx();
+    };
+    window.addEventListener('pointerdown', unlock, { passive: true });
+    window.addEventListener('keydown', unlock, { passive: true });
   }
 
   _ensureCtx() {
@@ -88,68 +92,147 @@ export class DoorsSoundSynth {
     return this.ctx;
   }
 
-  playAlertRoar() {
+  _getDistortionCurve(amount = 42) {
+    if (this._distortionCurve) return this._distortionCurve;
+    const n = 2048;
+    const curve = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const x = (i * 2) / n - 1;
+      curve[i] = ((3 + amount) * x * 20 * (Math.PI / 180)) / (Math.PI + amount * Math.abs(x));
+    }
+    this._distortionCurve = curve;
+    return curve;
+  }
+
+  _getNoiseBuffer(ctx) {
+    if (this._noiseBuffer) return this._noiseBuffer;
+    const len = Math.floor(ctx.sampleRate * 0.2);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      data[i] = Math.random() * 2 - 1;
+    }
+    this._noiseBuffer = buf;
+    return buf;
+  }
+
+  playFigureScream() {
     const ctx = this._ensureCtx();
     if (!ctx) return;
 
     const now = ctx.currentTime;
 
-    // 1. Initial heavy thud when Figure snaps up
-    this.playFootstep(0.18);
-
-    // 2. Deep raspy DOORS roar (0.2s - 1.6s)
+    // Master output + Library echo delay
     const master = ctx.createGain();
-    master.gain.setValueAtTime(0.001, now + 0.15);
-    master.gain.exponentialRampToValueAtTime(0.28, now + 0.42);
-    master.gain.exponentialRampToValueAtTime(0.22, now + 1.05);
+    master.gain.setValueAtTime(0.001, now);
+    master.gain.exponentialRampToValueAtTime(0.34, now + 0.14);
+    master.gain.exponentialRampToValueAtTime(0.28, now + 0.85);
     master.gain.exponentialRampToValueAtTime(0.001, now + 1.75);
     master.connect(ctx.destination);
 
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(260, now + 0.15);
-    filter.frequency.linearRampToValueAtTime(520, now + 0.55);
-    filter.frequency.exponentialRampToValueAtTime(120, now + 1.7);
-    filter.connect(master);
+    const delay = ctx.createDelay(0.5);
+    delay.delayTime.value = 0.14;
+    const feedback = ctx.createGain();
+    feedback.gain.value = 0.34;
+    const echoFilter = ctx.createBiquadFilter();
+    echoFilter.type = 'lowpass';
+    echoFilter.frequency.value = 1400;
 
-    const osc1 = ctx.createOscillator();
-    osc1.type = 'sawtooth';
-    osc1.frequency.setValueAtTime(64, now + 0.15);
-    osc1.frequency.linearRampToValueAtTime(86, now + 0.5);
-    osc1.frequency.exponentialRampToValueAtTime(38, now + 1.7);
-    osc1.connect(filter);
+    master.connect(delay);
+    delay.connect(echoFilter);
+    echoFilter.connect(feedback);
+    feedback.connect(delay);
+    echoFilter.connect(ctx.destination);
 
-    const osc2 = ctx.createOscillator();
-    osc2.type = 'triangle';
-    osc2.frequency.setValueAtTime(48, now + 0.15);
-    osc2.frequency.exponentialRampToValueAtTime(31, now + 1.7);
-    osc2.connect(filter);
+    // WaveShaper distortion for DOORS monstrous rasp
+    const shaper = ctx.createWaveShaper();
+    shaper.curve = this._getDistortionCurve(46);
+    shaper.oversample = '2x';
+    shaper.connect(master);
 
-    osc1.start(now + 0.15);
-    osc2.start(now + 0.15);
-    osc1.stop(now + 1.8);
-    osc2.stop(now + 1.8);
+    // Layer 1: Low guttural growl (110Hz -> 65Hz)
+    const lowFilter = ctx.createBiquadFilter();
+    lowFilter.type = 'lowpass';
+    lowFilter.frequency.setValueAtTime(380, now);
+    lowFilter.frequency.exponentialRampToValueAtTime(160, now + 1.6);
+    lowFilter.connect(shaper);
+
+    const lowSaw = ctx.createOscillator();
+    lowSaw.type = 'sawtooth';
+    lowSaw.frequency.setValueAtTime(110, now);
+    lowSaw.frequency.exponentialRampToValueAtTime(65, now + 1.6);
+    lowSaw.connect(lowFilter);
+
+    const lowTri = ctx.createOscillator();
+    lowTri.type = 'triangle';
+    lowTri.frequency.setValueAtTime(82, now);
+    lowTri.frequency.exponentialRampToValueAtTime(52, now + 1.6);
+    lowTri.connect(lowFilter);
+
+    // Layer 2: High raspy shriek (680Hz -> 920Hz -> 420Hz) through bandpass
+    const highFilter = ctx.createBiquadFilter();
+    highFilter.type = 'bandpass';
+    highFilter.frequency.setValueAtTime(750, now);
+    highFilter.frequency.linearRampToValueAtTime(1050, now + 0.45);
+    highFilter.frequency.exponentialRampToValueAtTime(420, now + 1.55);
+    highFilter.Q.value = 2.2;
+
+    const highGain = ctx.createGain();
+    highGain.gain.value = 0.55;
+    highFilter.connect(highGain);
+    highGain.connect(shaper);
+
+    const shriekOsc = ctx.createOscillator();
+    shriekOsc.type = 'sawtooth';
+    shriekOsc.frequency.setValueAtTime(680, now);
+    shriekOsc.frequency.linearRampToValueAtTime(920, now + 0.42);
+    shriekOsc.frequency.exponentialRampToValueAtTime(420, now + 1.55);
+    shriekOsc.connect(highFilter);
+
+    lowSaw.start(now);
+    lowTri.start(now);
+    shriekOsc.start(now);
+    lowSaw.stop(now + 1.75);
+    lowTri.stop(now + 1.75);
+    shriekOsc.stop(now + 1.75);
   }
 
-  playFootstep(volume = 0.12) {
+  playHeavyFootstep(volume = 0.16) {
     const ctx = this._ensureCtx();
     if (!ctx || ctx.state !== 'running') return;
 
     const now = ctx.currentTime;
-    const gain = ctx.createGain();
-    gain.gain.setValueAtTime(0.001, now);
-    gain.gain.exponentialRampToValueAtTime(volume, now + 0.015);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
-    gain.connect(ctx.destination);
+
+    // Deep floor thud (65Hz -> 28Hz)
+    const thudGain = ctx.createGain();
+    thudGain.gain.setValueAtTime(0.001, now);
+    thudGain.gain.exponentialRampToValueAtTime(volume, now + 0.014);
+    thudGain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+    thudGain.connect(ctx.destination);
 
     const osc = ctx.createOscillator();
     osc.type = 'sine';
-    osc.frequency.setValueAtTime(92, now);
-    osc.frequency.exponentialRampToValueAtTime(30, now + 0.16);
-    osc.connect(gain);
-
+    osc.frequency.setValueAtTime(65, now);
+    osc.frequency.exponentialRampToValueAtTime(28, now + 0.18);
+    osc.connect(thudGain);
     osc.start(now);
-    osc.stop(now + 0.19);
+    osc.stop(now + 0.21);
+
+    // Subtle oak floor creak / impact transient
+    const noise = ctx.createBufferSource();
+    noise.buffer = this._getNoiseBuffer(ctx);
+    const creakFilter = ctx.createBiquadFilter();
+    creakFilter.type = 'bandpass';
+    creakFilter.frequency.value = 420;
+    creakFilter.Q.value = 3.0;
+    const creakGain = ctx.createGain();
+    creakGain.gain.setValueAtTime(volume * 0.25, now);
+    creakGain.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
+    noise.connect(creakFilter);
+    creakFilter.connect(creakGain);
+    creakGain.connect(ctx.destination);
+    noise.start(now);
+    noise.stop(now + 0.08);
   }
 }
 
@@ -163,7 +246,6 @@ function buildSegmentedRigFromModel(gltfScene) {
   rawBox.getSize(rawSize);
   const scale = rawSize.y > 0 ? 2.4 / rawSize.y : 1;
 
-  // Center and rotate +90deg around Y so Figure's mouth (-X in GLB) faces +Z
   const wrapper = new THREE.Group();
   gltfScene.scale.multiplyScalar(scale);
   gltfScene.updateMatrixWorld(true);
@@ -335,7 +417,6 @@ function buildSegmentedRigFromModel(gltfScene) {
     }
   });
 
-  // Attach Santa Hat directly to Head pivot so it tracks every head tilt/nod/roar
   const santaHat = createSantaHat();
   santaHat.position.set(0, 0.39, -0.01);
   head.add(santaHat);
@@ -358,59 +439,37 @@ function buildSegmentedRigFromModel(gltfScene) {
   };
 }
 
-function lerpAngle(current, target, t) {
-  let diff = ((target - current + Math.PI) % (Math.PI * 2)) - Math.PI;
+function shortestAngleDist(from, to) {
+  let diff = ((to - from + Math.PI) % (Math.PI * 2)) - Math.PI;
   if (diff < -Math.PI) diff += Math.PI * 2;
-  return current + diff * t;
+  return diff;
 }
 
 /**
- * Builds the DOORS Figure controller with:
- * - Sitting Idle (breathing + natural head scanning)
- * - 3-Stage Alert: (1) Startled Stand-Up & Roar (0-1.4s), (2) DOORS Stalking/Chasing (1.4-11.0s), (3) Return & Sit Down
+ * Smoothly rotates currentYaw toward targetYaw with a max turn rate (rad/s)
+ * and returns the remaining angular distance.
  */
+function smoothTurnToward(container, targetYaw, maxTurnSpeed, delta) {
+  const diff = shortestAngleDist(container.rotation.y, targetYaw);
+  const maxStep = maxTurnSpeed * delta;
+  const clampedTarget = container.rotation.y + THREE.MathUtils.clamp(diff, -maxStep, maxStep);
+  container.rotation.y = THREE.MathUtils.damp(container.rotation.y, clampedTarget, 6.0, delta);
+  return diff;
+}
+
 export function createFigureController(gltfScene, { onInvestigate } = {}) {
-  const foundBones = {};
-  const boneNames = [
-    'UpperTorso',
-    'LowerTorso',
-    'Head',
-    'LeftUpperArm',
-    'LeftLowerArm',
-    'RightUpperArm',
-    'RightLowerArm',
-    'LeftUpperLeg',
-    'LeftLowerLeg',
-    'RightUpperLeg',
-    'RightLowerLeg',
-  ];
-
-  gltfScene.traverse((obj) => {
-    if (obj.isBone) {
-      const key = boneNames.find((n) => obj.name.toLowerCase().includes(n.toLowerCase()));
-      if (key && !foundBones[key]) {
-        foundBones[key] = obj;
-      }
-    }
-  });
-
-  if (Object.keys(foundBones).length > 0) {
-    console.info('[FigureRig] Found native bones:', Object.keys(foundBones));
-  }
-
   const rig = buildSegmentedRigFromModel(gltfScene);
   const sound = new DoorsSoundSynth();
 
   const REST_POS = new THREE.Vector3(3.85, 0, 2.25);
   const REST_YAW = -0.52;
   const ROAR_DURATION = 1.2;
-  const INVESTIGATE_DURATION = 2.6;
+  const INVESTIGATE_DURATION = 3.5;
 
-  // 3 patrol waypoints around gifts & bookshelves (outer ring, non-colliding)
   const WAYPOINTS = [
-    { pos: new THREE.Vector3(2.8, 0, -3.9), lookAt: new THREE.Vector3(4.5, 0, -5.8) },  // Back-right bookshelf
-    { pos: new THREE.Vector3(-4.2, 0, -2.8), lookAt: new THREE.Vector3(-5.8, 0, -4.5) }, // Back-left bookshelf
-    { pos: new THREE.Vector3(-3.3, 0, 3.2), lookAt: new THREE.Vector3(-1.6, 0, 1.8) },   // Front-left gift boxes
+    { pos: new THREE.Vector3(2.8, 0, -3.9), lookAt: new THREE.Vector3(4.5, 0, -5.8) },
+    { pos: new THREE.Vector3(-4.2, 0, -2.8), lookAt: new THREE.Vector3(-5.8, 0, -4.5) },
+    { pos: new THREE.Vector3(-3.3, 0, 3.2), lookAt: new THREE.Vector3(-1.6, 0, 1.8) },
   ];
 
   const container = new THREE.Group();
@@ -422,9 +481,10 @@ export function createFigureController(gltfScene, { onInvestigate } = {}) {
   let stateTimer = 0;
   let waypointIndex = 0;
   let walkPhase = 0;
+  let strideStrength = 0;
   let lastStepSign = 1;
 
-  const lookTarget = new THREE.Vector3();
+  const moveDir = new THREE.Vector3();
 
   function lerpJoint(joint, rx, ry, rz, t) {
     joint.rotation.x = THREE.MathUtils.lerp(joint.rotation.x, rx, t);
@@ -432,16 +492,18 @@ export function createFigureController(gltfScene, { onInvestigate } = {}) {
     joint.rotation.z = THREE.MathUtils.lerp(joint.rotation.z, rz, t);
   }
 
+  /**
+   * Relaxed Floor Sit:
+   * - hips.y = 0.56 so thighs (-70 deg) + shins (+22 deg down) place heels cleanly at y ~ 0.03 above carpet.
+   * - Torso leans back 10 deg (-0.175 rad), arms brace loosely beside hips.
+   */
   function applySittingIdlePose(elapsed, t) {
     const j = rig.joints;
     const breath = Math.sin(elapsed * 1.8);
-    // Hips seated close to floor so thighs & shins form a clean 90-deg sit
-    j.hips.position.y = THREE.MathUtils.lerp(j.hips.position.y, 0.44, t);
+    j.hips.position.y = THREE.MathUtils.lerp(j.hips.position.y, 0.56, t);
 
-    // Lean torso back ~12 degrees (-0.21 rad) for solid balance + gentle breathing
-    lerpJoint(j.torso, -0.21 + breath * 0.025, 0, 0, t);
+    lerpJoint(j.torso, -0.175 + breath * 0.025, 0, 0, t);
 
-    // Natural non-mechanical head scanning (look left, linger, look right)
     const scanWave = Math.sin(elapsed * 0.7) + 0.4 * Math.sin(elapsed * 1.9);
     lerpJoint(
       j.head,
@@ -451,36 +513,34 @@ export function createFigureController(gltfScene, { onInvestigate } = {}) {
       t
     );
 
-    // Thighs raised forward (-80 deg) & open slightly; shins bent DOWNWARD/BACK (+80 deg)
-    lerpJoint(j.leftUpperLeg, -1.40, 0.08, 0.22, t);
-    lerpJoint(j.rightUpperLeg, -1.40, -0.08, -0.22, t);
-    lerpJoint(j.leftLowerLeg, 1.40, 0, 0, t);
-    lerpJoint(j.rightLowerLeg, 1.40, 0, 0, t);
+    // Thighs forward 70 deg (-1.22 rad) & V-open ±22 deg (±0.38 rad); shins bent lightly down 22 deg (+0.38 rad)
+    lerpJoint(j.leftUpperLeg, -1.22, 0.06, 0.38, t);
+    lerpJoint(j.rightUpperLeg, -1.22, -0.06, -0.38, t);
+    lerpJoint(j.leftLowerLeg, 0.38, 0, 0, t);
+    lerpJoint(j.rightLowerLeg, 0.38, 0, 0, t);
 
-    // Arms relaxed down alongside torso, forearms bent forward (-X) resting near knees
-    lerpJoint(j.leftUpperArm, -0.24 + breath * 0.02, 0, -0.72, t);
-    lerpJoint(j.rightUpperArm, -0.24 + breath * 0.02, 0, 0.72, t);
-    lerpJoint(j.leftLowerArm, -0.45, 0, 0, t);
-    lerpJoint(j.rightLowerArm, -0.45, 0, 0, t);
+    // Long arms bracing lightly beside hips (~18 deg outward)
+    lerpJoint(j.leftUpperArm, 0.16 + breath * 0.02, 0, -0.52, t);
+    lerpJoint(j.rightUpperArm, 0.16 + breath * 0.02, 0, 0.52, t);
+    lerpJoint(j.leftLowerArm, -0.25, 0, 0, t);
+    lerpJoint(j.rightLowerArm, -0.25, 0, 0, t);
   }
 
   function applyRoarPose(timer, elapsed, t) {
     const j = rig.joints;
-    if (timer < 0.45) {
-      // Phase 1a: Startled snap-up, bracing arms to stand
+    if (timer < 0.4) {
       j.hips.position.y = THREE.MathUtils.lerp(j.hips.position.y, 0.98, t * 1.4);
       lerpJoint(j.torso, 0.12, 0, 0, t);
       lerpJoint(j.head, -0.22, 0, 0, t * 1.5);
-      lerpJoint(j.leftUpperLeg, -0.25, 0, 0.08, t);
-      lerpJoint(j.rightUpperLeg, -0.25, 0, -0.08, t);
-      lerpJoint(j.leftLowerLeg, 0.35, 0, 0, t);
-      lerpJoint(j.rightLowerLeg, 0.35, 0, 0, t);
+      lerpJoint(j.leftUpperLeg, -0.22, 0, 0.08, t);
+      lerpJoint(j.rightUpperLeg, -0.22, 0, -0.08, t);
+      lerpJoint(j.leftLowerLeg, 0.32, 0, 0, t);
+      lerpJoint(j.rightLowerLeg, 0.32, 0, 0, t);
       lerpJoint(j.leftUpperArm, -0.2, 0, -0.72, t);
       lerpJoint(j.rightUpperArm, -0.2, 0, 0.72, t);
       lerpJoint(j.leftLowerArm, -0.3, 0, 0, t);
       lerpJoint(j.rightLowerArm, -0.3, 0, 0, t);
     } else {
-      // Phase 1b: Full DOORS Roar — head thrown back, arms spread wide
       j.hips.position.y = THREE.MathUtils.lerp(j.hips.position.y, 1.05, t);
       lerpJoint(j.torso, -0.18, 0, 0, t);
       lerpJoint(
@@ -503,14 +563,11 @@ export function createFigureController(gltfScene, { onInvestigate } = {}) {
 
   function applyDoorsStalkingPose(elapsed, speedFactor, t) {
     const j = rig.joints;
-    const stride = Math.sin(walkPhase);
-    const bob = Math.abs(stride) * 0.075;
+    const stride = Math.sin(walkPhase) * strideStrength;
+    const bob = Math.abs(stride) * 0.07;
     j.hips.position.y = THREE.MathUtils.lerp(j.hips.position.y, 1.02 + bob, t);
 
-    // Hunched 22-degree forward stalk + shoulder roll per heavy step
     lerpJoint(j.torso, 0.38, stride * 0.07, stride * 0.08, t);
-
-    // Head thrust forward sniffing/listening, scanning side to side
     lerpJoint(
       j.head,
       -0.15 + Math.sin(elapsed * 4.2) * 0.05,
@@ -519,42 +576,44 @@ export function createFigureController(gltfScene, { onInvestigate } = {}) {
       t
     );
 
-    // Heavy high-knee strides (LowerLeg ALWAYS >= 0 so knee only bends backward)
     lerpJoint(j.leftUpperLeg, -stride * 0.62 * speedFactor, 0, 0.05, t);
     lerpJoint(j.rightUpperLeg, stride * 0.62 * speedFactor, 0, -0.05, t);
     lerpJoint(j.leftLowerLeg, Math.max(0, stride) * 0.85 * speedFactor, 0, 0, t);
     lerpJoint(j.rightLowerLeg, Math.max(0, -stride) * 0.85 * speedFactor, 0, 0, t);
 
-    // Long arms bowed forward (-X) at elbows, swinging wide opposite to legs
     lerpJoint(j.leftUpperArm, stride * 0.65 * speedFactor, 0, -0.78, t);
     lerpJoint(j.rightUpperArm, -stride * 0.65 * speedFactor, 0, 0.78, t);
     lerpJoint(j.leftLowerArm, -0.44, 0, 0, t);
     lerpJoint(j.rightLowerArm, -0.44, 0, 0, t);
   }
 
+  /**
+   * Investigating (3.5s):
+   * - Walk cycle damped to 0; feet planted in staggered crouch (UpperLeg -15 deg, LowerLeg +25 deg).
+   * - Torso bends forward 32 deg (+0.56 rad), one long arm reaches out groping left-right (Math.sin(t * 2.2)),
+   *   other arm balances behind, head tilts ±18 deg listening intently.
+   */
   function applyInvestigatingPose(elapsed, t) {
     const j = rig.joints;
-    // Crouch low to inspect gifts or bookshelves
-    j.hips.position.y = THREE.MathUtils.lerp(j.hips.position.y, 0.86, t);
-    lerpJoint(j.torso, 0.52, Math.sin(elapsed * 2.1) * 0.08, 0, t);
+    j.hips.position.y = THREE.MathUtils.lerp(j.hips.position.y, 0.96, t);
 
-    // Tilt head close to listen/sniff
-    lerpJoint(j.head, -0.18, Math.sin(elapsed * 3.5) * 0.26, 0.22, t);
+    lerpJoint(j.torso, 0.56, 0.16, 0, t);
+    lerpJoint(j.head, -0.18, Math.sin(elapsed * 1.6) * 0.14, 0.31, t);
 
-    // Slight crouch in knees (UpperLeg forward -X, LowerLeg backward +X)
-    lerpJoint(j.leftUpperLeg, -0.42, 0, 0.08, t);
-    lerpJoint(j.rightUpperLeg, -0.38, 0, -0.08, t);
-    lerpJoint(j.leftLowerLeg, 0.48, 0, 0, t);
-    lerpJoint(j.rightLowerLeg, 0.44, 0, 0, t);
+    // Planted staggered crouch
+    lerpJoint(j.leftUpperLeg, -0.26, 0, 0.08, t);
+    lerpJoint(j.leftLowerLeg, 0.44, 0, 0, t);
+    lerpJoint(j.rightUpperLeg, 0.18, 0, -0.08, t);
+    lerpJoint(j.rightLowerLeg, 0.38, 0, 0, t);
 
-    // Reach long left arm forward to grope/probe while right arm balances
-    lerpJoint(j.leftUpperArm, -1.18 + Math.sin(elapsed * 3.2) * 0.14, 0.12, -0.45, t);
-    lerpJoint(j.leftLowerArm, -0.28 + Math.cos(elapsed * 3.8) * 0.12, 0, 0, t);
-    lerpJoint(j.rightUpperArm, 0.22, 0, 0.75, t);
-    lerpJoint(j.rightLowerArm, -0.35, 0, 0, t);
+    // Left arm reaches forward & sweeps left-right probing; right arm balances behind
+    const probeSweep = Math.sin(elapsed * 2.2);
+    lerpJoint(j.leftUpperArm, -1.25, probeSweep * 0.28, -0.42, t);
+    lerpJoint(j.leftLowerArm, -0.32, probeSweep * 0.35, 0, t);
+    lerpJoint(j.rightUpperArm, 0.48, 0, 0.68, t);
+    lerpJoint(j.rightLowerArm, -0.25, 0, 0, t);
   }
 
-  // Start immediately in natural sitting pose
   applySittingIdlePose(0, 1);
 
   return {
@@ -565,7 +624,7 @@ export function createFigureController(gltfScene, { onInvestigate } = {}) {
     },
 
     triggerAlert(reason = 'button') {
-      sound.playAlertRoar();
+      sound.playFigureScream();
       if (state === 'RESTING' || state === 'SITTING_DOWN') {
         state = 'ALERT_ROAR';
         stateTimer = 0;
@@ -579,11 +638,11 @@ export function createFigureController(gltfScene, { onInvestigate } = {}) {
     },
 
     update(delta, elapsed) {
-      const smooth = 1 - Math.exp(-8.5 * delta);
+      const smooth = 1 - Math.exp(-7.5 * delta);
 
       if (state === 'RESTING') {
         container.position.lerp(REST_POS, smooth);
-        container.rotation.y = lerpAngle(container.rotation.y, REST_YAW, smooth);
+        smoothTurnToward(container, REST_YAW, 1.4, delta);
         applySittingIdlePose(elapsed, smooth);
         return;
       }
@@ -601,18 +660,25 @@ export function createFigureController(gltfScene, { onInvestigate } = {}) {
       if (state === 'STALKING') {
         const wp = WAYPOINTS[waypointIndex];
         const dist = container.position.distanceTo(wp.pos);
-        if (dist > 0.22) {
-          lookTarget.copy(wp.pos);
-          container.lookAt(lookTarget);
-          const step = Math.min(dist, delta * 2.85);
-          const dir = lookTarget.sub(container.position).normalize();
-          container.position.addScaledVector(dir, step);
+        if (dist > 0.24) {
+          const targetYaw = Math.atan2(wp.pos.x - container.position.x, wp.pos.z - container.position.z);
+          const angleDiff = smoothTurnToward(container, targetYaw, 1.4, delta);
 
-          walkPhase += delta * 7.2;
+          // Pivot in place at 20% translation speed when turning a large angle (> 0.35 rad)
+          const isPivoting = Math.abs(angleDiff) > 0.35;
+          const moveSpeed = isPivoting ? 2.8 * 0.2 : 2.8;
+          const step = Math.min(dist, delta * moveSpeed);
+
+          moveDir.copy(wp.pos).sub(container.position).normalize();
+          container.position.addScaledVector(moveDir, step);
+
+          strideStrength = THREE.MathUtils.damp(strideStrength, isPivoting ? 0.45 : 1.0, 6.0, delta);
+          walkPhase += delta * (isPivoting ? 4.8 : 7.0);
+
           const stepSign = Math.sin(walkPhase) >= 0 ? 1 : -1;
           if (stepSign !== lastStepSign) {
             lastStepSign = stepSign;
-            sound.playFootstep(0.11);
+            sound.playHeavyFootstep(isPivoting ? 0.1 : 0.16);
           }
           applyDoorsStalkingPose(elapsed, 1.0, smooth);
         } else {
@@ -627,12 +693,11 @@ export function createFigureController(gltfScene, { onInvestigate } = {}) {
 
       if (state === 'INVESTIGATING') {
         stateTimer += delta;
+        strideStrength = THREE.MathUtils.damp(strideStrength, 0, 8.0, delta);
+
         const wp = WAYPOINTS[waypointIndex];
-        // Turn smoothly toward the gift/bookshelf being probed
-        const dx = wp.lookAt.x - container.position.x;
-        const dz = wp.lookAt.z - container.position.z;
-        const targetYaw = Math.atan2(dx, dz);
-        container.rotation.y = lerpAngle(container.rotation.y, targetYaw, smooth);
+        const targetYaw = Math.atan2(wp.lookAt.x - container.position.x, wp.lookAt.z - container.position.z);
+        smoothTurnToward(container, targetYaw, 1.4, delta);
 
         applyInvestigatingPose(elapsed, smooth);
 
@@ -651,19 +716,36 @@ export function createFigureController(gltfScene, { onInvestigate } = {}) {
 
       if (state === 'RETURNING') {
         const dist = container.position.distanceTo(REST_POS);
-        if (dist > 0.18) {
-          lookTarget.copy(REST_POS);
-          container.lookAt(lookTarget);
-          const step = Math.min(dist, delta * 2.5);
-          const dir = lookTarget.sub(container.position).normalize();
-          container.position.addScaledVector(dir, step);
+        if (dist > 0.2) {
+          const targetYaw = Math.atan2(REST_POS.x - container.position.x, REST_POS.z - container.position.z);
+          const angleDiff = smoothTurnToward(container, targetYaw, 1.4, delta);
+          const isPivoting = Math.abs(angleDiff) > 0.35;
+          const moveSpeed = isPivoting ? 2.4 * 0.2 : 2.4;
 
-          walkPhase += delta * 5.0;
-          applyDoorsStalkingPose(elapsed, 0.72, smooth);
+          moveDir.copy(REST_POS).sub(container.position).normalize();
+          container.position.addScaledVector(moveDir, Math.min(dist, delta * moveSpeed));
+
+          strideStrength = THREE.MathUtils.damp(strideStrength, isPivoting ? 0.45 : 0.85, 6.0, delta);
+          walkPhase += delta * (isPivoting ? 4.4 : 5.6);
+
+          const stepSign = Math.sin(walkPhase) >= 0 ? 1 : -1;
+          if (stepSign !== lastStepSign) {
+            lastStepSign = stepSign;
+            sound.playHeavyFootstep(0.12);
+          }
+          applyDoorsStalkingPose(elapsed, 0.8, smooth);
         } else {
           container.position.copy(REST_POS);
-          state = 'SITTING_DOWN';
-          stateTimer = 0;
+          const angleDiff = smoothTurnToward(container, REST_YAW, 1.4, delta);
+          strideStrength = THREE.MathUtils.damp(strideStrength, 0, 8.0, delta);
+          if (Math.abs(angleDiff) < 0.12) {
+            state = 'SITTING_DOWN';
+            stateTimer = 0;
+          } else {
+            // Pivot gently before sitting
+            walkPhase += delta * 4.2;
+            applyDoorsStalkingPose(elapsed, 0.35, smooth);
+          }
         }
         return;
       }
@@ -671,9 +753,9 @@ export function createFigureController(gltfScene, { onInvestigate } = {}) {
       if (state === 'SITTING_DOWN') {
         stateTimer += delta;
         container.position.lerp(REST_POS, smooth);
-        container.rotation.y = lerpAngle(container.rotation.y, REST_YAW, smooth);
-        applySittingIdlePose(elapsed, 1 - Math.exp(-5 * delta));
-        if (stateTimer >= 1.0) {
+        smoothTurnToward(container, REST_YAW, 1.4, delta);
+        applySittingIdlePose(elapsed, 1 - Math.exp(-4.5 * delta));
+        if (stateTimer >= 1.1) {
           state = 'RESTING';
           stateTimer = 0;
         }
