@@ -20,11 +20,23 @@ const VALID_STYLES = new Set([
   'ornament-crimson',
 ]);
 
+const VALID_GIFT_TYPES = new Set([
+  'mystery',
+  'teddy',
+  'gaming',
+  'cocoa',
+  'scarf',
+  'music',
+  'cookie',
+  'letter',
+]);
+
 const SAMPLE_GIFTS = [
   {
     id: 'seed-1',
     sender: 'Minh Anh',
     style: 'box-champagne',
+    giftType: 'scarf',
     giftName: 'Khăn len Cashmere & Trà quế',
     wish: 'Chúc cả nhóm một mùa Giáng sinh thật ấm áp, bình an và luôn rạng rỡ như ánh đèn đêm nay.',
     createdAt: '2026-12-24T18:00:00.000Z',
@@ -33,6 +45,7 @@ const SAMPLE_GIFTS = [
     id: 'seed-2',
     sender: 'Hoàng Nam',
     style: 'box-ruby',
+    giftType: 'music',
     giftName: 'Đĩa than Jazz mùa đông',
     wish: 'Mong năm mới mọi dự định đều suôn sẻ, deadline nhẹ nhàng và cuối tuần luôn có lý do để tụ họp!',
     createdAt: '2026-12-24T18:15:00.000Z',
@@ -41,7 +54,8 @@ const SAMPLE_GIFTS = [
     id: 'seed-3',
     sender: 'Thảo Vy',
     style: 'ornament-gold',
-    giftName: 'Ngôi sao ước nguyện',
+    giftType: 'letter',
+    giftName: 'Thiệp ước nguyện đêm Noel',
     wish: 'Gửi ngàn lời chúc may mắn đến mọi người đang có mặt trong bữa tiệc tối nay. Merry Christmas!',
     createdAt: '2026-12-24T18:30:00.000Z',
   },
@@ -49,9 +63,19 @@ const SAMPLE_GIFTS = [
     id: 'seed-4',
     sender: 'Đức Khải',
     style: 'box-emerald',
-    giftName: 'Cà phê rang mộc Đà Lạt',
+    giftType: 'cocoa',
+    giftName: 'Cốc giữ nhiệt & Socola nóng',
     wish: 'Chúc mọi người luôn giữ được ngọn lửa đam mê, sức khỏe dồi dào và thật nhiều niềm vui nhỏ mỗi ngày.',
     createdAt: '2026-12-24T18:45:00.000Z',
+  },
+  {
+    id: 'seed-5',
+    sender: 'Bảo Ngọc',
+    style: 'box-ruby',
+    giftType: 'cookie',
+    giftName: 'Hộp bánh quy gừng & Kẹo gậy',
+    wish: 'Ngọt ngào như bánh gừng, ấm áp như tách cacao — chúc mọi người một đêm tiệc thật nhiều tiếng cười!',
+    createdAt: '2026-12-24T19:00:00.000Z',
   },
 ];
 
@@ -156,6 +180,7 @@ io.on('connection', (socket) => {
       const giftName = sanitizeText(payload?.giftName, 60);
       const wish = sanitizeText(payload?.wish, 260);
       const style = VALID_STYLES.has(payload?.style) ? payload.style : 'box-ruby';
+      const giftType = VALID_GIFT_TYPES.has(payload?.giftType) ? payload.giftType : 'mystery';
 
       if (!sender || !giftName || !wish) {
         if (typeof callback === 'function') {
@@ -168,6 +193,7 @@ io.on('connection', (socket) => {
         id: crypto.randomUUID ? crypto.randomUUID() : `gift-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`,
         sender,
         style,
+        giftType,
         giftName,
         wish,
         createdAt: new Date().toISOString(),

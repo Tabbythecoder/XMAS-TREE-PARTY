@@ -6,6 +6,17 @@ export const STYLE_META = {
   'ornament-crimson': { label: 'Quả Châu Đỏ Ruby', color: '#FB7185', isOrnament: true },
 };
 
+export const GIFT_TYPES = {
+  mystery: { emoji: '🎁', label: 'Hộp quà bí mật' },
+  teddy: { emoji: '🧸', label: 'Gấu bông' },
+  gaming: { emoji: '🎮', label: 'Gaming Gear' },
+  cocoa: { emoji: '☕', label: 'Cốc giữ nhiệt / Socola nóng' },
+  scarf: { emoji: '🧣', label: 'Khăn len / Áo ấm' },
+  music: { emoji: '🎧', label: 'Tai nghe / Nhạc Noel' },
+  cookie: { emoji: '🍪', label: 'Bánh quy gừng & Kẹo gậy' },
+  letter: { emoji: '💌', label: 'Thiệp viết tay' },
+};
+
 export function createUI({ onSubmitGift, onSelectGiftFromList }) {
   const guestCountEl = document.getElementById('guest-count');
   const giftCountEl = document.getElementById('gift-count');
@@ -26,6 +37,7 @@ export function createUI({ onSubmitGift, onSelectGiftFromList }) {
 
   const cardModal = document.getElementById('card-modal');
   const btnCloseCard = document.getElementById('btn-close-card');
+  const cardGiftIcon = document.getElementById('card-gift-icon');
   const cardBadge = document.getElementById('card-style-badge');
   const cardGiftName = document.getElementById('card-gift-name');
   const cardWish = document.getElementById('card-wish');
@@ -74,6 +86,7 @@ export function createUI({ onSubmitGift, onSelectGiftFromList }) {
     const formData = new FormData(giftForm);
     const payload = {
       sender: String(formData.get('sender') || '').trim(),
+      giftType: String(formData.get('giftType') || 'mystery'),
       style: String(formData.get('style') || 'box-ruby'),
       giftName: String(formData.get('giftName') || '').trim(),
       wish: String(formData.get('wish') || '').trim(),
@@ -106,7 +119,9 @@ export function createUI({ onSubmitGift, onSelectGiftFromList }) {
 
   function openCardModal(gift) {
     const meta = STYLE_META[gift.style] || STYLE_META['box-ruby'];
-    cardBadge.textContent = meta.label;
+    const typeInfo = GIFT_TYPES[gift.giftType] || GIFT_TYPES.mystery;
+    cardGiftIcon.textContent = typeInfo.emoji;
+    cardBadge.textContent = `${typeInfo.label} · ${meta.label}`;
     cardGiftName.textContent = gift.giftName;
     cardWish.textContent = gift.wish;
     cardSender.textContent = gift.sender;
@@ -156,6 +171,7 @@ export function createUI({ onSubmitGift, onSelectGiftFromList }) {
     const reversed = [...gifts].reverse();
     for (const gift of reversed) {
       const meta = STYLE_META[gift.style] || STYLE_META['box-ruby'];
+      const typeInfo = GIFT_TYPES[gift.giftType] || GIFT_TYPES.mystery;
       const li = document.createElement('li');
       const btn = document.createElement('button');
       btn.type = 'button';
@@ -163,8 +179,9 @@ export function createUI({ onSubmitGift, onSelectGiftFromList }) {
 
       const swatch = document.createElement('span');
       swatch.className = 'gift-list-swatch';
-      swatch.style.backgroundColor = meta.color;
-      swatch.style.boxShadow = `0 0 10px ${meta.color}66`;
+      swatch.textContent = typeInfo.emoji;
+      swatch.style.backgroundColor = `${meta.color}22`;
+      swatch.style.borderColor = `${meta.color}66`;
 
       const info = document.createElement('div');
       info.className = 'gift-list-info';

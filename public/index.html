@@ -111,6 +111,68 @@
         </div>
 
         <div class="form-field">
+          <label>Chọn loại món quà</label>
+          <div class="gift-type-grid" id="gift-type-grid">
+            <label class="gift-type-option">
+              <input type="radio" name="giftType" value="mystery" checked />
+              <span class="gift-type-card">
+                <span class="gift-type-emoji" aria-hidden="true">🎁</span>
+                <span class="gift-type-name">Quà bí mật</span>
+              </span>
+            </label>
+            <label class="gift-type-option">
+              <input type="radio" name="giftType" value="teddy" />
+              <span class="gift-type-card">
+                <span class="gift-type-emoji" aria-hidden="true">🧸</span>
+                <span class="gift-type-name">Gấu bông</span>
+              </span>
+            </label>
+            <label class="gift-type-option">
+              <input type="radio" name="giftType" value="gaming" />
+              <span class="gift-type-card">
+                <span class="gift-type-emoji" aria-hidden="true">🎮</span>
+                <span class="gift-type-name">Gaming Gear</span>
+              </span>
+            </label>
+            <label class="gift-type-option">
+              <input type="radio" name="giftType" value="cocoa" />
+              <span class="gift-type-card">
+                <span class="gift-type-emoji" aria-hidden="true">☕</span>
+                <span class="gift-type-name">Socola nóng</span>
+              </span>
+            </label>
+            <label class="gift-type-option">
+              <input type="radio" name="giftType" value="scarf" />
+              <span class="gift-type-card">
+                <span class="gift-type-emoji" aria-hidden="true">🧣</span>
+                <span class="gift-type-name">Khăn / Áo ấm</span>
+              </span>
+            </label>
+            <label class="gift-type-option">
+              <input type="radio" name="giftType" value="music" />
+              <span class="gift-type-card">
+                <span class="gift-type-emoji" aria-hidden="true">🎧</span>
+                <span class="gift-type-name">Nhạc Noel</span>
+              </span>
+            </label>
+            <label class="gift-type-option">
+              <input type="radio" name="giftType" value="cookie" />
+              <span class="gift-type-card">
+                <span class="gift-type-emoji" aria-hidden="true">🍪</span>
+                <span class="gift-type-name">Bánh gừng</span>
+              </span>
+            </label>
+            <label class="gift-type-option">
+              <input type="radio" name="giftType" value="letter" />
+              <span class="gift-type-card">
+                <span class="gift-type-emoji" aria-hidden="true">💌</span>
+                <span class="gift-type-name">Thiệp viết tay</span>
+              </span>
+            </label>
+          </div>
+        </div>
+
+        <div class="form-field">
           <label>Chọn kiểu hộp quà / quả châu</label>
           <div class="style-grid" id="style-grid">
             <label class="style-option">
@@ -192,6 +254,7 @@
     <div class="glass-modal greeting-card" role="dialog" aria-modal="true" aria-labelledby="card-gift-name">
       <button class="btn-close-sm card-close" id="btn-close-card" type="button" aria-label="Đóng thiệp">✕</button>
       <div class="card-ornament-line" aria-hidden="true">✦ ✦ ✦</div>
+      <div class="card-icon-showcase" id="card-gift-icon" aria-hidden="true">🎁</div>
       <span class="card-badge" id="card-style-badge">Hộp quà Giáng sinh</span>
       <h2 class="card-gift-name" id="card-gift-name">Tên món quà</h2>
       <p class="card-wish" id="card-wish">Lời chúc...</p>

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { createUI, STYLE_META } from './ui.js';
+import { createUI, STYLE_META, GIFT_TYPES } from './ui.js';
 
 const container = document.getElementById('scene-container');
 const labelsLayer = document.getElementById('labels-layer');
@@ -246,6 +246,144 @@ function createTreeParticles() {
 
 const treeShaderMat = createTreeParticles();
 
+// ---------------------------------------------------------------------------
+// 4b. Solid 3D Christmas Tree Core (Trunk, 5 Foliage Tiers, Garland & Baubles)
+// ---------------------------------------------------------------------------
+function createPineNeedleTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#0f3d26';
+  ctx.fillRect(0, 0, 256, 256);
+
+  for (let i = 0; i < 900; i++) {
+    const x = Math.random() * 256;
+    const y = Math.random() * 256;
+    const len = 6 + Math.random() * 10;
+    const angle = (Math.random() - 0.5) * 0.9;
+    ctx.strokeStyle = i % 3 === 0 ? 'rgba(20, 83, 45, 0.7)' : 'rgba(6, 40, 22, 0.65)';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + Math.sin(angle) * len, y + Math.cos(angle) * len);
+    ctx.stroke();
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(3, 2);
+  return tex;
+}
+
+function createSolidTreeCore() {
+  const coreGroup = new THREE.Group();
+  const pineTex = createPineNeedleTexture();
+
+  // 1. Trunk (Thân cây gỗ nâu trầm)
+  const trunkGeo = new THREE.CylinderGeometry(0.22, 0.34, 1.05, 16);
+  const trunkMat = new THREE.MeshStandardMaterial({
+    color: 0x4a2e1b,
+    roughness: 0.92,
+    metalness: 0.04,
+  });
+  const trunk = new THREE.Mesh(trunkGeo, trunkMat);
+  trunk.position.y = 0.525;
+  coreGroup.add(trunk);
+
+  // 2. Five Layered Foliage Tiers (5 tầng tán lá xếp chồng)
+  const tiers = [
+    { radius: 1.98, height: 1.85, y: 1.55, color: 0x0b3b24 },
+    { radius: 1.66, height: 1.72, y: 2.48, color: 0x14532d },
+    { radius: 1.32, height: 1.56, y: 3.38, color: 0x0b3b24 },
+    { radius: 0.98, height: 1.38, y: 4.22, color: 0x14532d },
+    { radius: 0.64, height: 1.18, y: 5.02, color: 0x0f472a },
+  ];
+
+  tiers.forEach((tier, tierIdx) => {
+    const geo = new THREE.ConeGeometry(tier.radius, tier.height, 28, 6, false);
+    const pos = geo.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const vx = pos.getX(i);
+      const vy = pos.getY(i);
+      const vz = pos.getZ(i);
+      const radialDist = Math.hypot(vx, vz);
+      if (radialDist > 0.08) {
+        // Subtle organic bough undulation so the silhouette feels natural
+        const angle = Math.atan2(vz, vx);
+        const wave = 1 + 0.075 * Math.sin(angle * 7 + tierIdx * 1.4) + 0.04 * Math.cos(vy * 5.0);
+        pos.setX(i, vx * wave);
+        pos.setZ(i, vz * wave);
+      }
+    }
+    geo.computeVertexNormals();
+
+    const mat = new THREE.MeshStandardMaterial({
+      color: tier.color,
+      map: pineTex,
+      roughness: 0.86,
+      metalness: 0.06,
+    });
+
+    const cone = new THREE.Mesh(geo, mat);
+    cone.position.y = tier.y;
+    coreGroup.add(cone);
+  });
+
+  // 3. Warm Spiral Fairy Light Garland hugging the foliage
+  const bulbCount = 96;
+  const bulbPositions = new Float32Array(bulbCount * 3);
+  const garlandTurns = 5.5;
+  for (let i = 0; i < bulbCount; i++) {
+    const t = i / (bulbCount - 1);
+    const y = 0.85 + t * 4.9;
+    const r = (1.95 * Math.pow(1 - t, 0.92)) + 0.08;
+    const angle = t * Math.PI * 2 * garlandTurns;
+    bulbPositions[i * 3] = Math.cos(angle) * r;
+    bulbPositions[i * 3 + 1] = y;
+    bulbPositions[i * 3 + 2] = Math.sin(angle) * r;
+  }
+  const garlandGeo = new THREE.BufferGeometry();
+  garlandGeo.setAttribute('position', new THREE.BufferAttribute(bulbPositions, 3));
+  const garlandMat = new THREE.PointsMaterial({
+    size: 0.2,
+    map: glowTexture,
+    color: 0xfde68a,
+    transparent: true,
+    opacity: 0.95,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  coreGroup.add(new THREE.Points(garlandGeo, garlandMat));
+
+  // 4. Fixed Glossy Glass Baubles on the foliage
+  const baubleColors = [0xf43f5e, 0xfde68a, 0xe2e8f0, 0xf59e0b];
+  const baubleGeo = new THREE.SphereGeometry(0.115, 18, 18);
+  const goldenAngle = 2.39996323;
+  for (let i = 0; i < 16; i++) {
+    const t = 0.14 + (i / 16) * 0.72;
+    const y = 0.9 + t * 4.75;
+    const r = (1.92 * Math.pow(1 - t, 0.92)) + 0.06;
+    const angle = i * goldenAngle + 0.35;
+    const color = baubleColors[i % baubleColors.length];
+
+    const baubleMat = new THREE.MeshStandardMaterial({
+      color,
+      emissive: color,
+      emissiveIntensity: 0.22,
+      roughness: 0.14,
+      metalness: 0.82,
+    });
+    const bauble = new THREE.Mesh(baubleGeo, baubleMat);
+    bauble.position.set(Math.cos(angle) * r, y, Math.sin(angle) * r);
+    coreGroup.add(bauble);
+  }
+
+  treeGroup.add(coreGroup);
+}
+
+createSolidTreeCore();
+
 // Top 3D Glowing Star
 function createTopStar() {
   const starGroup = new THREE.Group();
@@ -351,30 +489,151 @@ createSnowLayer({ count: 480, size: 0.08, opacity: 0.28, speedY: 0.35, spreadX: 
 const giftsMap = new Map(); // id -> { gift, group, labelEl, anchorOffset, targetScale, isOrnament }
 const interactiveMeshes = [];
 
+const giftWrapTextures = new Map();
+
+function createGiftWrapTexture(styleKey) {
+  if (giftWrapTextures.has(styleKey)) return giftWrapTextures.get(styleKey);
+
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+
+  if (styleKey === 'box-champagne') {
+    ctx.fillStyle = '#d97706';
+    ctx.fillRect(0, 0, 256, 256);
+    // Diagonal warm ivory stripes
+    ctx.strokeStyle = 'rgba(255, 251, 235, 0.28)';
+    ctx.lineWidth = 10;
+    for (let i = -256; i < 512; i += 32) {
+      ctx.beginPath();
+      ctx.moveTo(i, 0);
+      ctx.lineTo(i + 256, 256);
+      ctx.stroke();
+    }
+    ctx.fillStyle = 'rgba(253, 230, 138, 0.35)';
+    for (let i = 0; i < 40; i++) {
+      ctx.beginPath();
+      ctx.arc(Math.random() * 256, Math.random() * 256, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (styleKey === 'box-emerald') {
+    ctx.fillStyle = '#065f46';
+    ctx.fillRect(0, 0, 256, 256);
+    // Nordic tartan plaid
+    ctx.fillStyle = 'rgba(16, 185, 129, 0.28)';
+    for (let i = 0; i < 256; i += 48) {
+      ctx.fillRect(i, 0, 18, 256);
+      ctx.fillRect(0, i, 256, 18);
+    }
+    ctx.strokeStyle = 'rgba(253, 230, 138, 0.38)';
+    ctx.lineWidth = 2;
+    for (let i = 24; i < 256; i += 48) {
+      ctx.beginPath();
+      ctx.moveTo(i, 0);
+      ctx.lineTo(i, 256);
+      ctx.moveTo(0, i);
+      ctx.lineTo(256, i);
+      ctx.stroke();
+    }
+  } else {
+    // box-ruby: Crimson plaid + fine snowfall dots
+    ctx.fillStyle = '#9f1239';
+    ctx.fillRect(0, 0, 256, 256);
+    ctx.fillStyle = 'rgba(244, 63, 94, 0.32)';
+    for (let i = 0; i < 256; i += 44) {
+      ctx.fillRect(i, 0, 16, 256);
+      ctx.fillRect(0, i, 256, 16);
+    }
+    ctx.fillStyle = 'rgba(254, 243, 199, 0.48)';
+    for (let i = 0; i < 45; i++) {
+      ctx.beginPath();
+      ctx.arc(Math.random() * 256, Math.random() * 256, 2.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  giftWrapTextures.set(styleKey, tex);
+  return tex;
+}
+
+const iconSpriteTextures = new Map();
+
+function createGiftIconSprite(emoji, accentHex) {
+  const cacheKey = `${emoji}-${accentHex}`;
+  let tex = iconSpriteTextures.get(cacheKey);
+  if (!tex) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 128;
+    canvas.height = 128;
+    const ctx = canvas.getContext('2d');
+
+    // Soft glowing circular badge
+    const grad = ctx.createRadialGradient(64, 64, 10, 64, 64, 58);
+    grad.addColorStop(0, 'rgba(15, 23, 42, 0.88)');
+    grad.addColorStop(0.7, 'rgba(15, 23, 42, 0.65)');
+    grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(64, 64, 58, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = accentHex;
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    ctx.arc(64, 64, 42, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.font = '52px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(emoji, 64, 67);
+
+    tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    iconSpriteTextures.set(cacheKey, tex);
+  }
+
+  const spriteMat = new THREE.SpriteMaterial({
+    map: tex,
+    transparent: true,
+    depthWrite: false,
+  });
+  const sprite = new THREE.Sprite(spriteMat);
+  sprite.scale.set(0.42, 0.42, 1);
+  return sprite;
+}
+
 function createGiftBoxMesh(styleKey) {
   const palette = {
-    'box-ruby': { box: 0xbe123c, ribbon: 0xfde68a },
-    'box-champagne': { box: 0xd97706, ribbon: 0xfffbeb },
-    'box-emerald': { box: 0x047857, ribbon: 0xfde68a },
+    'box-ruby': { box: 0xffffff, ribbon: 0xfde68a },
+    'box-champagne': { box: 0xffffff, ribbon: 0xfffbeb },
+    'box-emerald': { box: 0xffffff, ribbon: 0xfde68a },
   };
   const colors = palette[styleKey] || palette['box-ruby'];
+  const wrapTexture = createGiftWrapTexture(styleKey);
 
   const group = new THREE.Group();
-  const w = 0.52;
-  const h = 0.44;
-  const d = 0.52;
+  const w = 0.54;
+  const h = 0.45;
+  const d = 0.54;
 
   const boxMat = new THREE.MeshStandardMaterial({
     color: colors.box,
-    roughness: 0.42,
-    metalness: 0.18,
+    map: wrapTexture,
+    roughness: 0.48,
+    metalness: 0.14,
   });
   const ribbonMat = new THREE.MeshStandardMaterial({
     color: colors.ribbon,
     emissive: colors.ribbon,
-    emissiveIntensity: 0.18,
-    roughness: 0.28,
-    metalness: 0.65,
+    emissiveIntensity: 0.22,
+    roughness: 0.26,
+    metalness: 0.68,
   });
 
   // Base box
@@ -414,7 +673,7 @@ function createGiftBoxMesh(styleKey) {
   knot.position.set(0, h + 0.1, 0);
   group.add(knot);
 
-  return { group, labelY: h + 0.42 };
+  return { group, labelY: h + 0.72, iconBaseY: h + 0.42 };
 }
 
 function createOrnamentMesh(styleKey) {
@@ -457,7 +716,7 @@ function createOrnamentMesh(styleKey) {
   aura.scale.set(0.9, 0.9, 1);
   group.add(aura);
 
-  return { group, labelY: 0.36 };
+  return { group, labelY: 0.58, iconBaseY: 0.36 };
 }
 
 let boxIndex = 0;
@@ -491,10 +750,16 @@ function addGiftToScene(gift, { animatePop = false } = {}) {
   if (giftsMap.has(gift.id)) return;
 
   const meta = STYLE_META[gift.style] || STYLE_META['box-ruby'];
+  const typeInfo = GIFT_TYPES[gift.giftType] || GIFT_TYPES.mystery;
   const isOrnament = meta.isOrnament;
-  const { group, labelY } = isOrnament
+  const { group, labelY, iconBaseY } = isOrnament
     ? createOrnamentMesh(gift.style)
     : createGiftBoxMesh(gift.style);
+
+  // Floating 3D Icon Sprite above each gift/ornament
+  const iconSprite = createGiftIconSprite(typeInfo.emoji, meta.color);
+  iconSprite.position.set(0, iconBaseY, 0);
+  group.add(iconSprite);
 
   const placement = computeGiftPlacement(isOrnament);
   group.position.copy(placement.position);
@@ -520,20 +785,20 @@ function addGiftToScene(gift, { animatePop = false } = {}) {
     scene.add(group);
   }
 
-  // Create Floating Name Label
+  // Create Floating Name Label with Gift Icon
   const labelEl = document.createElement('button');
   labelEl.type = 'button';
   labelEl.className = 'gift-label';
 
-  const dot = document.createElement('span');
-  dot.className = 'gift-label-dot';
-  dot.style.backgroundColor = meta.color;
-  dot.style.boxShadow = `0 0 8px ${meta.color}`;
+  const iconSpan = document.createElement('span');
+  iconSpan.textContent = typeInfo.emoji;
+  iconSpan.style.fontSize = '12.5px';
+  iconSpan.style.lineHeight = '1';
 
   const text = document.createElement('span');
   text.textContent = gift.sender;
 
-  labelEl.appendChild(dot);
+  labelEl.appendChild(iconSpan);
   labelEl.appendChild(text);
   labelEl.addEventListener('click', () => handleGiftSelect(gift));
   labelsLayer.appendChild(labelEl);
@@ -541,6 +806,9 @@ function addGiftToScene(gift, { animatePop = false } = {}) {
   giftsMap.set(gift.id, {
     gift,
     group,
+    iconSprite,
+    iconBaseY,
+    bobPhase: Math.random() * Math.PI * 2,
     labelEl,
     labelY,
     isOrnament,
@@ -736,7 +1004,7 @@ function animate() {
     posAttr.needsUpdate = true;
   }
 
-  // Smooth pop-in scale for newly added gifts
+  // Smooth pop-in scale & gentle bobbing for 3D gift icon sprites
   for (const entry of giftsMap.values()) {
     if (entry.currentScale < entry.targetScale) {
       entry.currentScale = Math.min(entry.targetScale, entry.currentScale + dt * 3.2);
@@ -744,6 +1012,9 @@ function animate() {
       // Subtle overshoot feel
       const eased = 1 - Math.pow(1 - s, 3);
       entry.group.scale.setScalar(eased);
+    }
+    if (entry.iconSprite) {
+      entry.iconSprite.position.y = entry.iconBaseY + Math.sin(elapsed * 2.2 + entry.bobPhase) * 0.045;
     }
   }
 

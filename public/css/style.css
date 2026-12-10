@@ -389,10 +389,15 @@ body {
 }
 
 .gift-list-swatch {
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
+  width: 30px;
+  height: 30px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
   flex-shrink: 0;
+  border: 1px solid rgba(255, 255, 255, 0.14);
 }
 
 .gift-list-info {
@@ -536,6 +541,60 @@ body {
   min-height: 82px;
 }
 
+/* Gift Type Icon Grid */
+.gift-type-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.gift-type-option input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.gift-type-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 9px 6px;
+  border-radius: 11px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.03);
+  cursor: pointer;
+  text-align: center;
+  transition: border-color 0.2s ease, background 0.2s ease, transform 0.15s ease;
+}
+
+.gift-type-card:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.gift-type-option input:checked + .gift-type-card {
+  border-color: rgba(253, 230, 138, 0.7);
+  background: rgba(253, 230, 138, 0.12);
+  transform: translateY(-1px);
+}
+
+.gift-type-emoji {
+  font-size: 20px;
+  line-height: 1.1;
+}
+
+.gift-type-name {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  line-height: 1.2;
+}
+
+.gift-type-option input:checked + .gift-type-card .gift-type-name {
+  color: var(--champagne);
+}
+
 /* Style Picker Grid */
 .style-grid {
   display: grid;
@@ -633,7 +692,21 @@ body {
   letter-spacing: 0.4em;
   color: var(--champagne);
   opacity: 0.8;
-  margin-bottom: 12px;
+  margin-bottom: 14px;
+}
+
+.card-icon-showcase {
+  width: 68px;
+  height: 68px;
+  margin: 0 auto 14px;
+  border-radius: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 34px;
+  background: radial-gradient(circle at 30% 30%, rgba(253, 230, 138, 0.22), rgba(255, 255, 255, 0.04));
+  border: 1px solid rgba(253, 230, 138, 0.35);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.18);
 }
 
 .card-badge {
@@ -762,5 +835,9 @@ body {
     bottom: 12px;
     font-size: 11px;
     padding: 6px 12px;
+  }
+
+  .gift-type-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
