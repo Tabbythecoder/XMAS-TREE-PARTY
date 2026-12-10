@@ -17,10 +17,11 @@ export const GIFT_TYPES = {
   letter: { emoji: '💌', label: 'Thiệp viết tay' },
 };
 
-export function createUI({ onSubmitGift, onSelectGiftFromList }) {
+export function createUI({ onSubmitGift, onSelectGiftFromList, onTriggerDoorsNoise }) {
   const guestCountEl = document.getElementById('guest-count');
   const giftCountEl = document.getElementById('gift-count');
   const giftsListEl = document.getElementById('gifts-list');
+  const btnDoorsNoise = document.getElementById('btn-doors-noise');
 
   const giftsPanel = document.getElementById('gifts-panel');
   const btnTogglePanel = document.getElementById('btn-toggle-panel');
@@ -58,6 +59,12 @@ export function createUI({ onSubmitGift, onSelectGiftFromList }) {
   });
 
   btnClosePanel.addEventListener('click', () => setPanelOpen(false));
+
+  if (btnDoorsNoise && typeof onTriggerDoorsNoise === 'function') {
+    btnDoorsNoise.addEventListener('click', () => {
+      onTriggerDoorsNoise();
+    });
+  }
 
   function openFormModal() {
     formError.hidden = true;
