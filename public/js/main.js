@@ -6,6 +6,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { createFigureController } from './figureRig.js';
+import { buildLibraryStage } from './libraryStage.js';
 import { createUI, STYLE_META, GIFT_TYPES } from './ui.js';
 
 const container = document.getElementById('scene-container');
@@ -15,8 +16,8 @@ const labelsLayer = document.getElementById('labels-layer');
 // 1. Scene, Camera, Renderer, Post-Processing & Controls
 // ---------------------------------------------------------------------------
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x070b14);
-scene.fog = new THREE.FogExp2(0x070b14, 0.016);
+scene.background = new THREE.Color(0x090d16);
+scene.fog = new THREE.FogExp2(0x090d16, 0.015);
 
 const camera = new THREE.PerspectiveCamera(
   45,
@@ -125,49 +126,6 @@ function createSoftGlowTexture() {
 
 const softGlowTex = createSoftGlowTexture();
 
-function buildSnowStage() {
-  const stageGroup = new THREE.Group();
-
-  // Outer dark winter horizon floor
-  const outerFloor = new THREE.Mesh(
-    new THREE.CircleGeometry(65, 64),
-    new THREE.MeshStandardMaterial({
-      color: 0x0b1220,
-      roughness: 0.95,
-      metalness: 0.02,
-    })
-  );
-  outerFloor.rotation.x = -Math.PI / 2;
-  outerFloor.position.y = -0.04;
-  stageGroup.add(outerFloor);
-
-  // Main circular snow mound (flat top at y = 0 for tree, gifts & Figure)
-  const moundGeo = new THREE.CylinderGeometry(8.2, 10.6, 0.28, 72);
-  const moundMat = new THREE.MeshStandardMaterial({
-    color: 0xdbe7f3,
-    roughness: 0.92,
-    metalness: 0.02,
-  });
-  const mound = new THREE.Mesh(moundGeo, moundMat);
-  mound.position.y = -0.14;
-  stageGroup.add(mound);
-
-  // Soft snow rim ring
-  const rimGeo = new THREE.RingGeometry(7.9, 8.4, 72);
-  const rimMat = new THREE.MeshBasicMaterial({
-    color: 0x94a3b8,
-    transparent: true,
-    opacity: 0.22,
-    side: THREE.DoubleSide,
-  });
-  const rim = new THREE.Mesh(rimGeo, rimMat);
-  rim.rotation.x = -Math.PI / 2;
-  rim.position.y = 0.005;
-  stageGroup.add(rim);
-
-  scene.add(stageGroup);
-}
-
 function buildNightSkyStars() {
   const count = 420;
   const positions = new Float32Array(count * 3);
@@ -227,7 +185,7 @@ function buildFallingSnow() {
   }
 }
 
-buildSnowStage();
+buildLibraryStage(scene);
 buildNightSkyStars();
 buildFallingSnow();
 
@@ -352,7 +310,11 @@ function loadFigureModel() {
   gltfLoader.load(
     '/models/figure_doors_roblox.glb',
     (gltf) => {
-      figureController = createFigureController(gltf.scene);
+      figureController = createFigureController(gltf.scene, {
+        onInvestigate: () => {
+          ui.showToast('👁️ Figure đang dò tìm xung quanh...');
+        },
+      });
       scene.add(figureController.object3D);
     },
     undefined,

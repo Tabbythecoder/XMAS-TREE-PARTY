@@ -369,7 +369,7 @@ function lerpAngle(current, target, t) {
  * - Sitting Idle (breathing + natural head scanning)
  * - 3-Stage Alert: (1) Startled Stand-Up & Roar (0-1.4s), (2) DOORS Stalking/Chasing (1.4-11.0s), (3) Return & Sit Down
  */
-export function createFigureController(gltfScene) {
+export function createFigureController(gltfScene, { onInvestigate } = {}) {
   const foundBones = {};
   const boneNames = [
     'UpperTorso',
@@ -403,22 +403,27 @@ export function createFigureController(gltfScene) {
 
   const REST_POS = new THREE.Vector3(3.85, 0, 2.25);
   const REST_YAW = -0.52;
-  const PATROL_RADIUS = 5.15;
-  const ROAR_DURATION = 1.4;
-  const PATROL_DURATION = 9.6; // Total 1.4 + 9.6 = 11.0s before returning to rest
+  const ROAR_DURATION = 1.2;
+  const INVESTIGATE_DURATION = 2.6;
+
+  // 3 patrol waypoints around gifts & bookshelves (outer ring, non-colliding)
+  const WAYPOINTS = [
+    { pos: new THREE.Vector3(2.8, 0, -3.9), lookAt: new THREE.Vector3(4.5, 0, -5.8) },  // Back-right bookshelf
+    { pos: new THREE.Vector3(-4.2, 0, -2.8), lookAt: new THREE.Vector3(-5.8, 0, -4.5) }, // Back-left bookshelf
+    { pos: new THREE.Vector3(-3.3, 0, 3.2), lookAt: new THREE.Vector3(-1.6, 0, 1.8) },   // Front-left gift boxes
+  ];
 
   const container = new THREE.Group();
   container.position.copy(REST_POS);
   container.rotation.y = REST_YAW;
   container.add(rig.root);
 
-  let state = 'RESTING'; // RESTING | ALERT_ROAR | PATROLLING | RETURNING | SITTING_DOWN
+  let state = 'RESTING'; // RESTING | ALERT_ROAR | STALKING | INVESTIGATING | RETURNING | SITTING_DOWN
   let stateTimer = 0;
+  let waypointIndex = 0;
   let walkPhase = 0;
   let lastStepSign = 1;
-  let patrolStartAngle = Math.atan2(REST_POS.z, REST_POS.x);
 
-  const targetPos = new THREE.Vector3();
   const lookTarget = new THREE.Vector3();
 
   function lerpJoint(joint, rx, ry, rz, t) {
@@ -430,32 +435,33 @@ export function createFigureController(gltfScene) {
   function applySittingIdlePose(elapsed, t) {
     const j = rig.joints;
     const breath = Math.sin(elapsed * 1.8);
-    j.hips.position.y = THREE.MathUtils.lerp(j.hips.position.y, 0.34, t);
+    // Hips seated close to floor so thighs & shins form a clean 90-deg sit
+    j.hips.position.y = THREE.MathUtils.lerp(j.hips.position.y, 0.44, t);
 
-    // Relaxed slouch + gentle chest breathing
-    lerpJoint(j.torso, 0.10 + breath * 0.025, 0, 0, t);
+    // Lean torso back ~12 degrees (-0.21 rad) for solid balance + gentle breathing
+    lerpJoint(j.torso, -0.21 + breath * 0.025, 0, 0, t);
 
     // Natural non-mechanical head scanning (look left, linger, look right)
     const scanWave = Math.sin(elapsed * 0.7) + 0.4 * Math.sin(elapsed * 1.9);
     lerpJoint(
       j.head,
-      0.08 + breath * 0.035,
+      0.14 + breath * 0.035,
       scanWave * 0.36,
       Math.sin(elapsed * 0.7 + 0.6) * 0.11,
       t
     );
 
-    // V-shaped relaxed legs on snow
-    lerpJoint(j.leftUpperLeg, -1.26, 0.08, 0.22, t);
-    lerpJoint(j.rightUpperLeg, -1.26, -0.08, -0.22, t);
-    lerpJoint(j.leftLowerLeg, 1.08, 0, 0, t);
-    lerpJoint(j.rightLowerLeg, 1.08, 0, 0, t);
+    // Thighs raised forward (-80 deg) & open slightly; shins bent DOWNWARD/BACK (+80 deg)
+    lerpJoint(j.leftUpperLeg, -1.40, 0.08, 0.22, t);
+    lerpJoint(j.rightUpperLeg, -1.40, -0.08, -0.22, t);
+    lerpJoint(j.leftLowerLeg, 1.40, 0, 0, t);
+    lerpJoint(j.rightLowerLeg, 1.40, 0, 0, t);
 
-    // Long arms resting loosely on thighs / beside hips
-    lerpJoint(j.leftUpperArm, -0.32 + breath * 0.02, 0, -0.66, t);
-    lerpJoint(j.rightUpperArm, -0.32 + breath * 0.02, 0, 0.66, t);
-    lerpJoint(j.leftLowerArm, -0.48, 0, 0, t);
-    lerpJoint(j.rightLowerArm, -0.48, 0, 0, t);
+    // Arms relaxed down alongside torso, forearms bent forward (-X) resting near knees
+    lerpJoint(j.leftUpperArm, -0.24 + breath * 0.02, 0, -0.72, t);
+    lerpJoint(j.rightUpperArm, -0.24 + breath * 0.02, 0, 0.72, t);
+    lerpJoint(j.leftLowerArm, -0.45, 0, 0, t);
+    lerpJoint(j.rightLowerArm, -0.45, 0, 0, t);
   }
 
   function applyRoarPose(timer, elapsed, t) {
@@ -513,17 +519,39 @@ export function createFigureController(gltfScene) {
       t
     );
 
-    // Heavy high-knee strides
-    lerpJoint(j.leftUpperLeg, -stride * 0.68 * speedFactor, 0, 0.05, t);
-    lerpJoint(j.rightUpperLeg, stride * 0.68 * speedFactor, 0, -0.05, t);
-    lerpJoint(j.leftLowerLeg, Math.max(0, stride) * 0.78 * speedFactor, 0, 0, t);
-    lerpJoint(j.rightLowerLeg, Math.max(0, -stride) * 0.78 * speedFactor, 0, 0, t);
+    // Heavy high-knee strides (LowerLeg ALWAYS >= 0 so knee only bends backward)
+    lerpJoint(j.leftUpperLeg, -stride * 0.62 * speedFactor, 0, 0.05, t);
+    lerpJoint(j.rightUpperLeg, stride * 0.62 * speedFactor, 0, -0.05, t);
+    lerpJoint(j.leftLowerLeg, Math.max(0, stride) * 0.85 * speedFactor, 0, 0, t);
+    lerpJoint(j.rightLowerLeg, Math.max(0, -stride) * 0.85 * speedFactor, 0, 0, t);
 
-    // Long arms bowed ~25deg at elbows, swinging wide opposite to legs
-    lerpJoint(j.leftUpperArm, stride * 0.68 * speedFactor, 0, -0.78, t);
-    lerpJoint(j.rightUpperArm, -stride * 0.68 * speedFactor, 0, 0.78, t);
+    // Long arms bowed forward (-X) at elbows, swinging wide opposite to legs
+    lerpJoint(j.leftUpperArm, stride * 0.65 * speedFactor, 0, -0.78, t);
+    lerpJoint(j.rightUpperArm, -stride * 0.65 * speedFactor, 0, 0.78, t);
     lerpJoint(j.leftLowerArm, -0.44, 0, 0, t);
     lerpJoint(j.rightLowerArm, -0.44, 0, 0, t);
+  }
+
+  function applyInvestigatingPose(elapsed, t) {
+    const j = rig.joints;
+    // Crouch low to inspect gifts or bookshelves
+    j.hips.position.y = THREE.MathUtils.lerp(j.hips.position.y, 0.86, t);
+    lerpJoint(j.torso, 0.52, Math.sin(elapsed * 2.1) * 0.08, 0, t);
+
+    // Tilt head close to listen/sniff
+    lerpJoint(j.head, -0.18, Math.sin(elapsed * 3.5) * 0.26, 0.22, t);
+
+    // Slight crouch in knees (UpperLeg forward -X, LowerLeg backward +X)
+    lerpJoint(j.leftUpperLeg, -0.42, 0, 0.08, t);
+    lerpJoint(j.rightUpperLeg, -0.38, 0, -0.08, t);
+    lerpJoint(j.leftLowerLeg, 0.48, 0, 0, t);
+    lerpJoint(j.rightLowerLeg, 0.44, 0, 0, t);
+
+    // Reach long left arm forward to grope/probe while right arm balances
+    lerpJoint(j.leftUpperArm, -1.18 + Math.sin(elapsed * 3.2) * 0.14, 0.12, -0.45, t);
+    lerpJoint(j.leftLowerArm, -0.28 + Math.cos(elapsed * 3.8) * 0.12, 0, 0, t);
+    lerpJoint(j.rightUpperArm, 0.22, 0, 0.75, t);
+    lerpJoint(j.rightLowerArm, -0.35, 0, 0, t);
   }
 
   // Start immediately in natural sitting pose
@@ -541,10 +569,11 @@ export function createFigureController(gltfScene) {
       if (state === 'RESTING' || state === 'SITTING_DOWN') {
         state = 'ALERT_ROAR';
         stateTimer = 0;
+        waypointIndex = 0;
       } else if (state === 'RETURNING') {
-        state = 'PATROLLING';
+        state = 'STALKING';
         stateTimer = 0;
-        patrolStartAngle = Math.atan2(container.position.z, container.position.x);
+        waypointIndex = 0;
       }
       return reason;
     },
@@ -563,36 +592,59 @@ export function createFigureController(gltfScene) {
         stateTimer += delta;
         applyRoarPose(stateTimer, elapsed, smooth);
         if (stateTimer >= ROAR_DURATION) {
-          state = 'PATROLLING';
+          state = 'STALKING';
           stateTimer = 0;
-          patrolStartAngle = Math.atan2(container.position.z, container.position.x);
         }
         return;
       }
 
-      if (state === 'PATROLLING') {
-        stateTimer += delta;
-        const progress = Math.min(1, stateTimer / PATROL_DURATION);
+      if (state === 'STALKING') {
+        const wp = WAYPOINTS[waypointIndex];
+        const dist = container.position.distanceTo(wp.pos);
+        if (dist > 0.22) {
+          lookTarget.copy(wp.pos);
+          container.lookAt(lookTarget);
+          const step = Math.min(dist, delta * 2.85);
+          const dir = lookTarget.sub(container.position).normalize();
+          container.position.addScaledVector(dir, step);
 
-        const angle = patrolStartAngle + progress * Math.PI * 2;
-        targetPos.set(Math.cos(angle) * PATROL_RADIUS, 0, Math.sin(angle) * PATROL_RADIUS);
-        container.position.lerp(targetPos, 1 - Math.exp(-6.5 * delta));
-
-        const nextAngle = angle + 0.08;
-        lookTarget.set(Math.cos(nextAngle) * PATROL_RADIUS, 0, Math.sin(nextAngle) * PATROL_RADIUS);
-        container.lookAt(lookTarget);
-
-        walkPhase += delta * 7.2;
-        const stepSign = Math.sin(walkPhase) >= 0 ? 1 : -1;
-        if (stepSign !== lastStepSign) {
-          lastStepSign = stepSign;
-          sound.playFootstep(0.11);
-        }
-        applyDoorsStalkingPose(elapsed, 1.0, smooth);
-
-        if (progress >= 1) {
-          state = 'RETURNING';
+          walkPhase += delta * 7.2;
+          const stepSign = Math.sin(walkPhase) >= 0 ? 1 : -1;
+          if (stepSign !== lastStepSign) {
+            lastStepSign = stepSign;
+            sound.playFootstep(0.11);
+          }
+          applyDoorsStalkingPose(elapsed, 1.0, smooth);
+        } else {
+          state = 'INVESTIGATING';
           stateTimer = 0;
+          if (typeof onInvestigate === 'function') {
+            onInvestigate(waypointIndex);
+          }
+        }
+        return;
+      }
+
+      if (state === 'INVESTIGATING') {
+        stateTimer += delta;
+        const wp = WAYPOINTS[waypointIndex];
+        // Turn smoothly toward the gift/bookshelf being probed
+        const dx = wp.lookAt.x - container.position.x;
+        const dz = wp.lookAt.z - container.position.z;
+        const targetYaw = Math.atan2(dx, dz);
+        container.rotation.y = lerpAngle(container.rotation.y, targetYaw, smooth);
+
+        applyInvestigatingPose(elapsed, smooth);
+
+        if (stateTimer >= INVESTIGATE_DURATION) {
+          waypointIndex += 1;
+          if (waypointIndex < WAYPOINTS.length) {
+            state = 'STALKING';
+            stateTimer = 0;
+          } else {
+            state = 'RETURNING';
+            stateTimer = 0;
+          }
         }
         return;
       }
@@ -603,7 +655,7 @@ export function createFigureController(gltfScene) {
           lookTarget.copy(REST_POS);
           container.lookAt(lookTarget);
           const step = Math.min(dist, delta * 2.5);
-          const dir = targetPos.copy(REST_POS).sub(container.position).normalize();
+          const dir = lookTarget.sub(container.position).normalize();
           container.position.addScaledVector(dir, step);
 
           walkPhase += delta * 5.0;
