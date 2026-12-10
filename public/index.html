@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Xmas Tree Party — Cozy Nordic 3D</title>
+
+  <!-- Editorial & Clean UI Typography -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500;1,600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+    rel="stylesheet"
+  />
+
+  <link rel="stylesheet" href="/css/style.css" />
+
+  <!-- Stable Three.js ES Modules via Import Map -->
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <!-- Fullscreen 3D Canvas Container -->
+  <div id="scene-container" aria-label="Cây thông Noel 3D tương tác"></div>
+
+  <!-- Projected 3D Floating Name Labels Layer -->
+  <div id="labels-layer" aria-hidden="true"></div>
+
+  <!-- Minimalist Editorial HUD -->
+  <header class="hud-header" id="hud-header">
+    <div class="brand-block">
+      <span class="brand-eyebrow">LAN WINTER GATHERING</span>
+      <h1 class="brand-title">Noel <em>Nordique</em></h1>
+      <div class="status-pills">
+        <span class="pill" title="Số người đang cùng xem">
+          <span class="status-dot"></span>
+          <span id="guest-count">1</span> đang tham gia
+        </span>
+        <span class="pill">
+          <span id="gift-count">0</span> món quà
+        </span>
+      </div>
+    </div>
+
+    <div class="hud-actions">
+      <button id="btn-open-gift-modal" class="btn-primary" type="button">
+        <span class="btn-icon" aria-hidden="true">✦</span>
+        <span>Gửi Quà &amp; Lời Chúc</span>
+      </button>
+      <button
+        id="btn-toggle-panel"
+        class="btn-glass-icon"
+        type="button"
+        aria-expanded="false"
+        aria-controls="gifts-panel"
+        title="Thu gọn / Mở rộng danh sách quà"
+      >
+        <span id="toggle-panel-text">Danh sách quà</span>
+        <svg class="chevron-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+          <path d="M6 9l6 6 6-6" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- Subtle Hint Bar at Bottom -->
+  <div class="scene-hint" id="scene-hint">
+    Kéo để xoay · Cuộn / Chụm để thu phóng · Chạm vào hộp quà hoặc quả châu để mở thiệp
+  </div>
+
+  <!-- Collapsible Glassmorphic Gifts Drawer (Collapsed by default so >90% screen is for 3D tree) -->
+  <aside class="gifts-panel is-collapsed" id="gifts-panel" aria-label="Danh sách quà tặng">
+    <div class="panel-header">
+      <div>
+        <h2 class="panel-title">Quà dưới gốc thông</h2>
+        <p class="panel-subtitle">Chọn một món quà để xem lời chúc</p>
+      </div>
+      <button id="btn-close-panel" class="btn-close-sm" type="button" aria-label="Thu gọn bảng">✕</button>
+    </div>
+    <ul class="gifts-list" id="gifts-list"></ul>
+  </aside>
+
+  <!-- Modal: Send Gift & Wish -->
+  <div class="modal-backdrop" id="gift-form-modal" hidden>
+    <div class="glass-modal" role="dialog" aria-modal="true" aria-labelledby="form-modal-title">
+      <div class="modal-header">
+        <div>
+          <span class="modal-eyebrow">CHIA SẺ NIỀM VUI</span>
+          <h2 class="modal-title" id="form-modal-title">Gửi Quà &amp; Lời Chúc</h2>
+        </div>
+        <button class="btn-close-sm" id="btn-close-form" type="button" aria-label="Đóng">✕</button>
+      </div>
+
+      <form id="gift-form" class="gift-form" autocomplete="off">
+        <div class="form-field">
+          <label for="input-sender">Tên của bạn</label>
+          <input
+            id="input-sender"
+            name="sender"
+            type="text"
+            maxlength="32"
+            placeholder="Ví dụ: Minh Anh"
+            required
+          />
+        </div>
+
+        <div class="form-field">
+          <label>Chọn kiểu hộp quà / quả châu</label>
+          <div class="style-grid" id="style-grid">
+            <label class="style-option">
+              <input type="radio" name="style" value="box-ruby" checked />
+              <span class="style-card">
+                <span class="swatch swatch-ruby"></span>
+                <span class="style-name">Hộp Nhung Đỏ</span>
+              </span>
+            </label>
+            <label class="style-option">
+              <input type="radio" name="style" value="box-champagne" />
+              <span class="style-card">
+                <span class="swatch swatch-champagne"></span>
+                <span class="style-name">Hộp Champagne</span>
+              </span>
+            </label>
+            <label class="style-option">
+              <input type="radio" name="style" value="box-emerald" />
+              <span class="style-card">
+                <span class="swatch swatch-emerald"></span>
+                <span class="style-name">Hộp Xanh Thông</span>
+              </span>
+            </label>
+            <label class="style-option">
+              <input type="radio" name="style" value="ornament-gold" />
+              <span class="style-card">
+                <span class="swatch swatch-ornament-gold"></span>
+                <span class="style-name">Châu Vàng Ấm</span>
+              </span>
+            </label>
+            <label class="style-option">
+              <input type="radio" name="style" value="ornament-crimson" />
+              <span class="style-card">
+                <span class="swatch swatch-ornament-crimson"></span>
+                <span class="style-name">Châu Đỏ Ruby</span>
+              </span>
+            </label>
+          </div>
+        </div>
+
+        <div class="form-field">
+          <label for="input-gift-name">Tên món quà</label>
+          <input
+            id="input-gift-name"
+            name="giftName"
+            type="text"
+            maxlength="60"
+            placeholder="Ví dụ: Ly gốm thủ công, Bản nhạc Giáng sinh..."
+            required
+          />
+        </div>
+
+        <div class="form-field">
+          <label for="input-wish">Lời chúc gửi mọi người</label>
+          <textarea
+            id="input-wish"
+            name="wish"
+            rows="3"
+            maxlength="260"
+            placeholder="Viết vài dòng ấm áp cho bữa tiệc tối nay..."
+            required
+          ></textarea>
+        </div>
+
+        <p class="form-error" id="form-error" hidden></p>
+
+        <div class="form-actions">
+          <button type="button" class="btn-ghost" id="btn-cancel-form">Hủy</button>
+          <button type="submit" class="btn-primary" id="btn-submit-gift">
+            <span>Đặt lên cây thông</span>
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Greeting Card Viewer (Opens when clicking a 3D gift) -->
+  <div class="modal-backdrop" id="card-modal" hidden>
+    <div class="glass-modal greeting-card" role="dialog" aria-modal="true" aria-labelledby="card-gift-name">
+      <button class="btn-close-sm card-close" id="btn-close-card" type="button" aria-label="Đóng thiệp">✕</button>
+      <div class="card-ornament-line" aria-hidden="true">✦ ✦ ✦</div>
+      <span class="card-badge" id="card-style-badge">Hộp quà Giáng sinh</span>
+      <h2 class="card-gift-name" id="card-gift-name">Tên món quà</h2>
+      <p class="card-wish" id="card-wish">Lời chúc...</p>
+      <div class="card-footer">
+        <span class="card-from">Từ <strong id="card-sender">Người gửi</strong></span>
+        <span class="card-time" id="card-time"></span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div class="toast-container" id="toast-container" aria-live="polite"></div>
+
+  <!-- Socket.io client served locally by Express -->
+  <script src="/socket.io/socket.io.js"></script>
+  <script type="module" src="/js/main.js"></script>
+</body>
+</html>

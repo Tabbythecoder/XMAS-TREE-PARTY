@@ -1,0 +1,21 @@
+{
+  "name": "xmas-tree-party",
+  "version": "1.0.0",
+  "description": "Cozy Nordic 3D Christmas Tree Party Web App over LAN with real-time gifts and wishes",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "keywords": [
+    "christmas",
+    "threejs",
+    "socketio",
+    "lan-party",
+    "3d"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "express": "^4.21.2",
+    "socket.io": "^4.8.1"
+  }
+}
