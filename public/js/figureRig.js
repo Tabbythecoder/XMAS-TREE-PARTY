@@ -457,200 +457,262 @@ function smoothTurnToward(container, targetYaw, maxTurnSpeed, delta) {
   return diff;
 }
 
+const _tmpEuler = new THREE.Euler();
+const _tmpQuat = new THREE.Quaternion();
+
+function slerpJoint(joint, rx, ry, rz, t) {
+  _tmpEuler.set(rx, ry, rz, 'XYZ');
+  _tmpQuat.setFromEuler(_tmpEuler);
+  joint.quaternion.slerp(_tmpQuat, t);
+}
+
 export function createFigureController(gltfScene, { onInvestigate } = {}) {
   const rig = buildSegmentedRigFromModel(gltfScene);
   const sound = new DoorsSoundSynth();
 
-  const REST_POS = new THREE.Vector3(3.85, 0, 2.25);
-  const REST_YAW = -0.52;
-  const ROAR_DURATION = 1.2;
-  const INVESTIGATE_DURATION = 3.5;
+  // Default chair anchor (updated dynamically when big_leather_chair_outdated.glb loads)
+  const CHAIR_SEAT_POS = new THREE.Vector3(3.68, 0, 2.07);
+  let CHAIR_YAW = -0.58;
+  let SEAT_HEIGHT = 0.72;
+  const STAND_EXIT_POS = new THREE.Vector3(3.12, 0, 2.91);
 
-  const WAYPOINTS = [
-    { pos: new THREE.Vector3(2.8, 0, -3.9), lookAt: new THREE.Vector3(4.5, 0, -5.8) },
-    { pos: new THREE.Vector3(-4.2, 0, -2.8), lookAt: new THREE.Vector3(-5.8, 0, -4.5) },
-    { pos: new THREE.Vector3(-3.3, 0, 3.2), lookAt: new THREE.Vector3(-1.6, 0, 1.8) },
-  ];
+  const ROAR_AFTER_STAND_DURATION = 0.65;
+  const STAND_UP_DURATION = 1.0;
+  const STALK_SEGMENT_DURATION = 3.8;
+  const INVESTIGATE_DURATION = 3.0;
+  const PATROL_RADIUS = 4.85;
 
   const container = new THREE.Group();
-  container.position.copy(REST_POS);
-  container.rotation.y = REST_YAW;
+  container.position.copy(CHAIR_SEAT_POS);
+  container.rotation.y = CHAIR_YAW;
   container.add(rig.root);
 
-  let state = 'RESTING'; // RESTING | ALERT_ROAR | STALKING | INVESTIGATING | RETURNING | SITTING_DOWN
+  let state = 'CHAIR_SITTING_IDLE';
   let stateTimer = 0;
-  let waypointIndex = 0;
+  let segmentIndex = 0; // 0: arc to stop 1, 1: arc to stop 2
+  let orbitAngle = Math.atan2(STAND_EXIT_POS.z, STAND_EXIT_POS.x);
   let walkPhase = 0;
   let strideStrength = 0;
   let lastStepSign = 1;
 
   const moveDir = new THREE.Vector3();
-
-  function lerpJoint(joint, rx, ry, rz, t) {
-    joint.rotation.x = THREE.MathUtils.lerp(joint.rotation.x, rx, t);
-    joint.rotation.y = THREE.MathUtils.lerp(joint.rotation.y, ry, t);
-    joint.rotation.z = THREE.MathUtils.lerp(joint.rotation.z, rz, t);
-  }
+  const targetPos = new THREE.Vector3();
 
   /**
-   * Relaxed Floor Sit:
-   * - hips.y = 0.56 so thighs (-70 deg) + shins (+22 deg down) place heels cleanly at y ~ 0.03 above carpet.
-   * - Torso leans back 10 deg (-0.175 rad), arms brace loosely beside hips.
+   * CHAIR_SITTING_IDLE:
+   * - Hips seated directly on leather cushion (seatHeight).
+   * - Thighs horizontal (~85 deg), knees bent ~88 deg straight down so feet rest on carpet.
+   * - Torso reclined -12 deg against backrest, arms resting on armrests with subtle finger tap.
    */
-  function applySittingIdlePose(elapsed, t) {
+  function applyChairSittingPose(elapsed, t) {
     const j = rig.joints;
     const breath = Math.sin(elapsed * 1.8);
-    j.hips.position.y = THREE.MathUtils.lerp(j.hips.position.y, 0.56, t);
+    j.hips.position.y = THREE.MathUtils.lerp(j.hips.position.y, SEAT_HEIGHT, t);
 
-    lerpJoint(j.torso, -0.175 + breath * 0.025, 0, 0, t);
+    slerpJoint(j.torso, -0.21 + breath * 0.022, 0, 0, t);
 
     const scanWave = Math.sin(elapsed * 0.7) + 0.4 * Math.sin(elapsed * 1.9);
-    lerpJoint(
+    slerpJoint(
       j.head,
-      0.14 + breath * 0.035,
+      0.14 + breath * 0.03,
       scanWave * 0.36,
-      Math.sin(elapsed * 0.7 + 0.6) * 0.11,
+      Math.sin(elapsed * 0.7 + 0.6) * 0.1,
       t
     );
 
-    // Thighs forward 70 deg (-1.22 rad) & V-open ±22 deg (±0.38 rad); shins bent lightly down 22 deg (+0.38 rad)
-    lerpJoint(j.leftUpperLeg, -1.22, 0.06, 0.38, t);
-    lerpJoint(j.rightUpperLeg, -1.22, -0.06, -0.38, t);
-    lerpJoint(j.leftLowerLeg, 0.38, 0, 0, t);
-    lerpJoint(j.rightLowerLeg, 0.38, 0, 0, t);
+    // Thighs forward ~85 deg (-1.48 rad), knees bent ~86 deg (+1.50 rad) straight down
+    slerpJoint(j.leftUpperLeg, -1.48, 0.04, 0.12, t);
+    slerpJoint(j.rightUpperLeg, -1.48, -0.04, -0.12, t);
+    slerpJoint(j.leftLowerLeg, 1.50, 0, 0, t);
+    slerpJoint(j.rightLowerLeg, 1.50, 0, 0, t);
 
-    // Long arms bracing lightly beside hips (~18 deg outward)
-    lerpJoint(j.leftUpperArm, 0.16 + breath * 0.02, 0, -0.52, t);
-    lerpJoint(j.rightUpperArm, 0.16 + breath * 0.02, 0, 0.52, t);
-    lerpJoint(j.leftLowerArm, -0.25, 0, 0, t);
-    lerpJoint(j.rightLowerArm, -0.25, 0, 0, t);
+    // Arms resting on leather armrests, right forearm tapping lightly
+    const tap = Math.sin(elapsed * 2.4) * 0.04;
+    slerpJoint(j.leftUpperArm, -0.18 + breath * 0.015, 0, -0.58, t);
+    slerpJoint(j.rightUpperArm, -0.18 + breath * 0.015, 0, 0.58, t);
+    slerpJoint(j.leftLowerArm, -0.82, 0, 0, t);
+    slerpJoint(j.rightLowerArm, -0.82 + tap, 0, 0, t);
   }
 
-  function applyRoarPose(timer, elapsed, t) {
+  /**
+   * 2-Phase Standing Up (0.0-1.0s) using Quaternion.slerp:
+   * - Phase 1 (0.0-0.4s): Startle, lean torso forward 25 deg, push hands down on armrests.
+   * - Phase 2 (0.4-1.0s): Extend hips/knees to standing height while stepping forward off chair.
+   */
+  function applyStandingUpPose(timer, t) {
     const j = rig.joints;
     if (timer < 0.4) {
-      j.hips.position.y = THREE.MathUtils.lerp(j.hips.position.y, 0.98, t * 1.4);
-      lerpJoint(j.torso, 0.12, 0, 0, t);
-      lerpJoint(j.head, -0.22, 0, 0, t * 1.5);
-      lerpJoint(j.leftUpperLeg, -0.22, 0, 0.08, t);
-      lerpJoint(j.rightUpperLeg, -0.22, 0, -0.08, t);
-      lerpJoint(j.leftLowerLeg, 0.32, 0, 0, t);
-      lerpJoint(j.rightLowerLeg, 0.32, 0, 0, t);
-      lerpJoint(j.leftUpperArm, -0.2, 0, -0.72, t);
-      lerpJoint(j.rightUpperArm, -0.2, 0, 0.72, t);
-      lerpJoint(j.leftLowerArm, -0.3, 0, 0, t);
-      lerpJoint(j.rightLowerArm, -0.3, 0, 0, t);
+      j.hips.position.y = THREE.MathUtils.lerp(j.hips.position.y, SEAT_HEIGHT + 0.08, t);
+      slerpJoint(j.torso, 0.44, 0, 0, t); // Lean forward 25 deg
+      slerpJoint(j.head, -0.24, 0, 0, t); // Snap head up toward noise
+      slerpJoint(j.leftUpperLeg, -1.15, 0.04, 0.12, t);
+      slerpJoint(j.rightUpperLeg, -1.15, -0.04, -0.12, t);
+      slerpJoint(j.leftLowerLeg, 1.25, 0, 0, t);
+      slerpJoint(j.rightLowerLeg, 1.25, 0, 0, t);
+      slerpJoint(j.leftUpperArm, 0.25, 0, -0.62, t);
+      slerpJoint(j.rightUpperArm, 0.25, 0, 0.62, t);
+      slerpJoint(j.leftLowerArm, -0.95, 0, 0, t);
+      slerpJoint(j.rightLowerArm, -0.95, 0, 0, t);
     } else {
-      j.hips.position.y = THREE.MathUtils.lerp(j.hips.position.y, 1.05, t);
-      lerpJoint(j.torso, -0.18, 0, 0, t);
-      lerpJoint(
-        j.head,
-        -0.46 + Math.sin(elapsed * 18) * 0.04,
-        Math.sin(elapsed * 14) * 0.08,
-        Math.cos(elapsed * 12) * 0.05,
-        t * 1.3
-      );
-      lerpJoint(j.leftUpperLeg, -0.08, 0, 0.08, t);
-      lerpJoint(j.rightUpperLeg, 0.08, 0, -0.08, t);
-      lerpJoint(j.leftLowerLeg, 0.14, 0, 0, t);
-      lerpJoint(j.rightLowerLeg, 0.14, 0, 0, t);
-      lerpJoint(j.leftUpperArm, -0.52, 0.25, -0.42, t);
-      lerpJoint(j.rightUpperArm, -0.52, -0.25, 0.42, t);
-      lerpJoint(j.leftLowerArm, -0.28, 0, 0, t);
-      lerpJoint(j.rightLowerArm, -0.28, 0, 0, t);
+      const p = (timer - 0.4) / 0.6;
+      j.hips.position.y = THREE.MathUtils.lerp(j.hips.position.y, 1.03, t);
+      slerpJoint(j.torso, 0.18, 0, 0, t);
+      slerpJoint(j.head, -0.12, 0, 0, t);
+      // Step one leg slightly forward to clear the chair edge
+      slerpJoint(j.leftUpperLeg, -0.35 * (1 - p * 0.4), 0, 0.06, t);
+      slerpJoint(j.rightUpperLeg, 0.18 * (1 - p * 0.4), 0, -0.06, t);
+      slerpJoint(j.leftLowerLeg, 0.42, 0, 0, t);
+      slerpJoint(j.rightLowerLeg, 0.24, 0, 0, t);
+      slerpJoint(j.leftUpperArm, -0.12, 0, -0.76, t);
+      slerpJoint(j.rightUpperArm, -0.12, 0, 0.76, t);
+      slerpJoint(j.leftLowerArm, -0.4, 0, 0, t);
+      slerpJoint(j.rightLowerArm, -0.4, 0, 0, t);
     }
   }
 
-  function applyDoorsStalkingPose(elapsed, speedFactor, t) {
+  function applyRoarPose(elapsed, t) {
+    const j = rig.joints;
+    j.hips.position.y = THREE.MathUtils.lerp(j.hips.position.y, 1.05, t);
+    slerpJoint(j.torso, -0.18, 0, 0, t);
+    slerpJoint(
+      j.head,
+      -0.46 + Math.sin(elapsed * 18) * 0.04,
+      Math.sin(elapsed * 14) * 0.08,
+      Math.cos(elapsed * 12) * 0.05,
+      t * 1.2
+    );
+    slerpJoint(j.leftUpperLeg, -0.08, 0, 0.08, t);
+    slerpJoint(j.rightUpperLeg, 0.08, 0, -0.08, t);
+    slerpJoint(j.leftLowerLeg, 0.14, 0, 0, t);
+    slerpJoint(j.rightLowerLeg, 0.14, 0, 0, t);
+    slerpJoint(j.leftUpperArm, -0.52, 0.25, -0.42, t);
+    slerpJoint(j.rightUpperArm, -0.52, -0.25, 0.42, t);
+    slerpJoint(j.leftLowerArm, -0.28, 0, 0, t);
+    slerpJoint(j.rightLowerArm, -0.28, 0, 0, t);
+  }
+
+  function applyDoorsStalkingPose(elapsed, speedFactor, headLeadYaw, t) {
     const j = rig.joints;
     const stride = Math.sin(walkPhase) * strideStrength;
     const bob = Math.abs(stride) * 0.07;
     j.hips.position.y = THREE.MathUtils.lerp(j.hips.position.y, 1.02 + bob, t);
 
-    lerpJoint(j.torso, 0.38, stride * 0.07, stride * 0.08, t);
-    lerpJoint(
+    slerpJoint(j.torso, 0.36, stride * 0.07, stride * 0.08, t);
+    // Head leads the turn ~0.2s ahead of the body + subtle hunting sway
+    slerpJoint(
       j.head,
-      -0.15 + Math.sin(elapsed * 4.2) * 0.05,
-      stride * 0.28 + Math.sin(elapsed * 2.7) * 0.12,
-      Math.cos(elapsed * 2.2) * 0.08,
+      -0.14 + Math.sin(elapsed * 4.2) * 0.05,
+      headLeadYaw + stride * 0.18,
+      Math.cos(elapsed * 2.2) * 0.07,
       t
     );
 
-    lerpJoint(j.leftUpperLeg, -stride * 0.62 * speedFactor, 0, 0.05, t);
-    lerpJoint(j.rightUpperLeg, stride * 0.62 * speedFactor, 0, -0.05, t);
-    lerpJoint(j.leftLowerLeg, Math.max(0, stride) * 0.85 * speedFactor, 0, 0, t);
-    lerpJoint(j.rightLowerLeg, Math.max(0, -stride) * 0.85 * speedFactor, 0, 0, t);
+    slerpJoint(j.leftUpperLeg, -stride * 0.62 * speedFactor, 0, 0.05, t);
+    slerpJoint(j.rightUpperLeg, stride * 0.62 * speedFactor, 0, -0.05, t);
+    slerpJoint(j.leftLowerLeg, Math.max(0, stride) * 0.85 * speedFactor, 0, 0, t);
+    slerpJoint(j.rightLowerLeg, Math.max(0, -stride) * 0.85 * speedFactor, 0, 0, t);
 
-    lerpJoint(j.leftUpperArm, stride * 0.65 * speedFactor, 0, -0.78, t);
-    lerpJoint(j.rightUpperArm, -stride * 0.65 * speedFactor, 0, 0.78, t);
-    lerpJoint(j.leftLowerArm, -0.44, 0, 0, t);
-    lerpJoint(j.rightLowerArm, -0.44, 0, 0, t);
+    slerpJoint(j.leftUpperArm, stride * 0.65 * speedFactor, 0, -0.78, t);
+    slerpJoint(j.rightUpperArm, -stride * 0.65 * speedFactor, 0, 0.78, t);
+    slerpJoint(j.leftLowerArm, -0.44, 0, 0, t);
+    slerpJoint(j.rightLowerArm, -0.44, 0, 0, t);
   }
 
   /**
-   * Investigating (3.5s):
-   * - Walk cycle damped to 0; feet planted in staggered crouch (UpperLeg -15 deg, LowerLeg +25 deg).
-   * - Torso bends forward 32 deg (+0.56 rad), one long arm reaches out groping left-right (Math.sin(t * 2.2)),
-   *   other arm balances behind, head tilts ±18 deg listening intently.
+   * Investigating (3.0s):
+   * - Feet planted, upper body & head turn RIGHT then LEFT while probing with long arm.
    */
-  function applyInvestigatingPose(elapsed, t) {
+  function applyInvestigatingPose(timer, elapsed, t) {
     const j = rig.joints;
     j.hips.position.y = THREE.MathUtils.lerp(j.hips.position.y, 0.96, t);
 
-    lerpJoint(j.torso, 0.56, 0.16, 0, t);
-    lerpJoint(j.head, -0.18, Math.sin(elapsed * 1.6) * 0.14, 0.31, t);
+    // Look right in first 1.5s, then left in next 1.5s
+    const scanSide = timer < 1.5 ? -0.45 : 0.45;
+    slerpJoint(j.torso, 0.52, scanSide * 0.55, 0, t);
+    slerpJoint(j.head, -0.16, scanSide * 0.75, scanSide * 0.25, t);
 
-    // Planted staggered crouch
-    lerpJoint(j.leftUpperLeg, -0.26, 0, 0.08, t);
-    lerpJoint(j.leftLowerLeg, 0.44, 0, 0, t);
-    lerpJoint(j.rightUpperLeg, 0.18, 0, -0.08, t);
-    lerpJoint(j.rightLowerLeg, 0.38, 0, 0, t);
+    slerpJoint(j.leftUpperLeg, -0.26, 0, 0.08, t);
+    slerpJoint(j.leftLowerLeg, 0.44, 0, 0, t);
+    slerpJoint(j.rightUpperLeg, 0.18, 0, -0.08, t);
+    slerpJoint(j.rightLowerLeg, 0.38, 0, 0, t);
 
-    // Left arm reaches forward & sweeps left-right probing; right arm balances behind
-    const probeSweep = Math.sin(elapsed * 2.2);
-    lerpJoint(j.leftUpperArm, -1.25, probeSweep * 0.28, -0.42, t);
-    lerpJoint(j.leftLowerArm, -0.32, probeSweep * 0.35, 0, t);
-    lerpJoint(j.rightUpperArm, 0.48, 0, 0.68, t);
-    lerpJoint(j.rightLowerArm, -0.25, 0, 0, t);
+    const probeSweep = Math.sin(elapsed * 2.4);
+    slerpJoint(j.leftUpperArm, -1.22, scanSide * 0.3 + probeSweep * 0.24, -0.42, t);
+    slerpJoint(j.leftLowerArm, -0.32, probeSweep * 0.32, 0, t);
+    slerpJoint(j.rightUpperArm, 0.45, 0, 0.68, t);
+    slerpJoint(j.rightLowerArm, -0.25, 0, 0, t);
   }
 
-  applySittingIdlePose(0, 1);
+  applyChairSittingPose(0, 1);
 
   return {
     object3D: container,
 
+    setChairAnchor({ seatPos, seatHeight, chairYaw, standExitPos }) {
+      CHAIR_SEAT_POS.copy(seatPos);
+      SEAT_HEIGHT = seatHeight;
+      CHAIR_YAW = chairYaw;
+      STAND_EXIT_POS.copy(standExitPos);
+      if (state === 'CHAIR_SITTING_IDLE') {
+        container.position.copy(CHAIR_SEAT_POS);
+        container.rotation.y = CHAIR_YAW;
+        applyChairSittingPose(0, 1);
+      }
+    },
+
     isAlertActive() {
-      return state !== 'RESTING';
+      return state !== 'CHAIR_SITTING_IDLE';
     },
 
     triggerAlert(reason = 'button') {
       sound.playFigureScream();
-      if (state === 'RESTING' || state === 'SITTING_DOWN') {
-        state = 'ALERT_ROAR';
+      if (state === 'CHAIR_SITTING_IDLE' || state === 'SITTING_DOWN') {
+        state = 'STANDING_UP';
         stateTimer = 0;
-        waypointIndex = 0;
-      } else if (state === 'RETURNING') {
+        segmentIndex = 0;
+      } else if (state === 'RETURNING_TO_CHAIR') {
         state = 'STALKING';
         stateTimer = 0;
-        waypointIndex = 0;
+        segmentIndex = 0;
       }
       return reason;
     },
 
     update(delta, elapsed) {
-      const smooth = 1 - Math.exp(-7.5 * delta);
+      const smooth = 1 - Math.exp(-8.5 * delta);
 
-      if (state === 'RESTING') {
-        container.position.lerp(REST_POS, smooth);
-        smoothTurnToward(container, REST_YAW, 1.4, delta);
-        applySittingIdlePose(elapsed, smooth);
+      if (state === 'CHAIR_SITTING_IDLE') {
+        container.position.lerp(CHAIR_SEAT_POS, smooth);
+        smoothTurnToward(container, CHAIR_YAW, 3.8, delta);
+        applyChairSittingPose(elapsed, smooth);
         return;
       }
 
-      if (state === 'ALERT_ROAR') {
+      if (state === 'STANDING_UP') {
         stateTimer += delta;
-        applyRoarPose(stateTimer, elapsed, smooth);
-        if (stateTimer >= ROAR_DURATION) {
+        smoothTurnToward(container, CHAIR_YAW, 3.8, delta);
+        // Smoothly step forward off the chair cushion during Phase 2 (0.4s - 1.0s)
+        if (stateTimer >= 0.4) {
+          const p = Math.min(1, (stateTimer - 0.4) / 0.6);
+          container.position.lerpVectors(CHAIR_SEAT_POS, STAND_EXIT_POS, p);
+        }
+        applyStandingUpPose(stateTimer, smooth);
+        if (stateTimer >= STAND_UP_DURATION) {
+          container.position.copy(STAND_EXIT_POS);
+          orbitAngle = Math.atan2(STAND_EXIT_POS.z, STAND_EXIT_POS.x);
+          state = 'ROAR';
+          stateTimer = 0;
+        }
+        return;
+      }
+
+      if (state === 'ROAR') {
+        stateTimer += delta;
+        // Turn head/body smoothly toward the circular orbit tangent before striding
+        const tangentYaw = Math.atan2(-Math.sin(orbitAngle), Math.cos(orbitAngle));
+        smoothTurnToward(container, tangentYaw, 3.8, delta);
+        applyRoarPose(elapsed, smooth);
+        if (stateTimer >= ROAR_AFTER_STAND_DURATION) {
           state = 'STALKING';
           stateTimer = 0;
         }
@@ -658,34 +720,41 @@ export function createFigureController(gltfScene, { onInvestigate } = {}) {
       }
 
       if (state === 'STALKING') {
-        const wp = WAYPOINTS[waypointIndex];
-        const dist = container.position.distanceTo(wp.pos);
-        if (dist > 0.24) {
-          const targetYaw = Math.atan2(wp.pos.x - container.position.x, wp.pos.z - container.position.z);
-          const angleDiff = smoothTurnToward(container, targetYaw, 1.4, delta);
+        stateTimer += delta;
+        // Advance smoothly along circular orbit around tree (counter-clockwise)
+        const angularSpeed = 0.56;
+        orbitAngle += angularSpeed * delta;
+        targetPos.set(Math.cos(orbitAngle) * PATROL_RADIUS, 0, Math.sin(orbitAngle) * PATROL_RADIUS);
 
-          // Pivot in place at 20% translation speed when turning a large angle (> 0.35 rad)
-          const isPivoting = Math.abs(angleDiff) > 0.35;
-          const moveSpeed = isPivoting ? 2.8 * 0.2 : 2.8;
-          const step = Math.min(dist, delta * moveSpeed);
+        const dx = targetPos.x - container.position.x;
+        const dz = targetPos.z - container.position.z;
+        const dist = Math.hypot(dx, dz);
 
-          moveDir.copy(wp.pos).sub(container.position).normalize();
-          container.position.addScaledVector(moveDir, step);
+        if (dist > 0.001) {
+          const targetYaw = Math.atan2(dx, dz);
+          const angleDiff = smoothTurnToward(container, targetYaw, 3.8, delta);
+          const headLeadYaw = THREE.MathUtils.clamp(angleDiff * 0.45, -0.45, 0.45);
 
-          strideStrength = THREE.MathUtils.damp(strideStrength, isPivoting ? 0.45 : 1.0, 6.0, delta);
-          walkPhase += delta * (isPivoting ? 4.8 : 7.0);
+          const isPivoting = Math.abs(angleDiff) > 0.5;
+          const stepFactor = isPivoting ? 0.35 : 1.0;
+          container.position.lerp(targetPos, 1 - Math.exp(-5.5 * stepFactor * delta));
+
+          strideStrength = THREE.MathUtils.damp(strideStrength, 1.0, 6.0, delta);
+          walkPhase += delta * 7.2;
 
           const stepSign = Math.sin(walkPhase) >= 0 ? 1 : -1;
           if (stepSign !== lastStepSign) {
             lastStepSign = stepSign;
-            sound.playHeavyFootstep(isPivoting ? 0.1 : 0.16);
+            sound.playHeavyFootstep(0.16);
           }
-          applyDoorsStalkingPose(elapsed, 1.0, smooth);
-        } else {
+          applyDoorsStalkingPose(elapsed, 1.0, headLeadYaw, smooth);
+        }
+
+        if (stateTimer >= STALK_SEGMENT_DURATION) {
           state = 'INVESTIGATING';
           stateTimer = 0;
           if (typeof onInvestigate === 'function') {
-            onInvestigate(waypointIndex);
+            onInvestigate(segmentIndex);
           }
         }
         return;
@@ -693,58 +762,56 @@ export function createFigureController(gltfScene, { onInvestigate } = {}) {
 
       if (state === 'INVESTIGATING') {
         stateTimer += delta;
-        strideStrength = THREE.MathUtils.damp(strideStrength, 0, 8.0, delta);
-
-        const wp = WAYPOINTS[waypointIndex];
-        const targetYaw = Math.atan2(wp.lookAt.x - container.position.x, wp.lookAt.z - container.position.z);
-        smoothTurnToward(container, targetYaw, 1.4, delta);
-
-        applyInvestigatingPose(elapsed, smooth);
+        strideStrength = THREE.MathUtils.damp(strideStrength, 0, 9.0, delta);
+        applyInvestigatingPose(stateTimer, elapsed, smooth);
 
         if (stateTimer >= INVESTIGATE_DURATION) {
-          waypointIndex += 1;
-          if (waypointIndex < WAYPOINTS.length) {
+          segmentIndex += 1;
+          if (segmentIndex < 2) {
             state = 'STALKING';
             stateTimer = 0;
           } else {
-            state = 'RETURNING';
+            state = 'RETURNING_TO_CHAIR';
             stateTimer = 0;
           }
         }
         return;
       }
 
-      if (state === 'RETURNING') {
-        const dist = container.position.distanceTo(REST_POS);
-        if (dist > 0.2) {
-          const targetYaw = Math.atan2(REST_POS.x - container.position.x, REST_POS.z - container.position.z);
-          const angleDiff = smoothTurnToward(container, targetYaw, 1.4, delta);
-          const isPivoting = Math.abs(angleDiff) > 0.35;
-          const moveSpeed = isPivoting ? 2.4 * 0.2 : 2.4;
+      if (state === 'RETURNING_TO_CHAIR') {
+        const dist = container.position.distanceTo(STAND_EXIT_POS);
+        if (dist > 0.22) {
+          const dx = STAND_EXIT_POS.x - container.position.x;
+          const dz = STAND_EXIT_POS.z - container.position.z;
+          const targetYaw = Math.atan2(dx, dz);
+          const angleDiff = smoothTurnToward(container, targetYaw, 3.8, delta);
+          const headLeadYaw = THREE.MathUtils.clamp(angleDiff * 0.45, -0.45, 0.45);
 
-          moveDir.copy(REST_POS).sub(container.position).normalize();
+          const isPivoting = Math.abs(angleDiff) > 0.45;
+          const moveSpeed = isPivoting ? 2.6 * 0.25 : 2.6;
+          moveDir.set(dx, 0, dz).normalize();
           container.position.addScaledVector(moveDir, Math.min(dist, delta * moveSpeed));
 
-          strideStrength = THREE.MathUtils.damp(strideStrength, isPivoting ? 0.45 : 0.85, 6.0, delta);
-          walkPhase += delta * (isPivoting ? 4.4 : 5.6);
+          strideStrength = THREE.MathUtils.damp(strideStrength, 0.9, 6.0, delta);
+          walkPhase += delta * 6.0;
 
           const stepSign = Math.sin(walkPhase) >= 0 ? 1 : -1;
           if (stepSign !== lastStepSign) {
             lastStepSign = stepSign;
-            sound.playHeavyFootstep(0.12);
+            sound.playHeavyFootstep(0.13);
           }
-          applyDoorsStalkingPose(elapsed, 0.8, smooth);
+          applyDoorsStalkingPose(elapsed, 0.85, headLeadYaw, smooth);
         } else {
-          container.position.copy(REST_POS);
-          const angleDiff = smoothTurnToward(container, REST_YAW, 1.4, delta);
+          container.position.copy(STAND_EXIT_POS);
+          // Turn back to the chair (face CHAIR_YAW) before sitting down
+          const angleDiff = smoothTurnToward(container, CHAIR_YAW, 3.8, delta);
           strideStrength = THREE.MathUtils.damp(strideStrength, 0, 8.0, delta);
-          if (Math.abs(angleDiff) < 0.12) {
+          if (Math.abs(angleDiff) < 0.1) {
             state = 'SITTING_DOWN';
             stateTimer = 0;
           } else {
-            // Pivot gently before sitting
-            walkPhase += delta * 4.2;
-            applyDoorsStalkingPose(elapsed, 0.35, smooth);
+            walkPhase += delta * 4.5;
+            applyDoorsStalkingPose(elapsed, 0.35, 0, smooth);
           }
         }
         return;
@@ -752,11 +819,13 @@ export function createFigureController(gltfScene, { onInvestigate } = {}) {
 
       if (state === 'SITTING_DOWN') {
         stateTimer += delta;
-        container.position.lerp(REST_POS, smooth);
-        smoothTurnToward(container, REST_YAW, 1.4, delta);
-        applySittingIdlePose(elapsed, 1 - Math.exp(-4.5 * delta));
-        if (stateTimer >= 1.1) {
-          state = 'RESTING';
+        const p = Math.min(1, stateTimer / 1.0);
+        container.position.lerpVectors(STAND_EXIT_POS, CHAIR_SEAT_POS, p);
+        smoothTurnToward(container, CHAIR_YAW, 3.8, delta);
+        applyChairSittingPose(elapsed, 1 - Math.exp(-5.0 * delta));
+        if (stateTimer >= 1.0) {
+          container.position.copy(CHAIR_SEAT_POS);
+          state = 'CHAIR_SITTING_IDLE';
           stateTimer = 0;
         }
       }

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 function createOakFloorTexture() {
   const canvas = document.createElement('canvas');
@@ -317,4 +318,84 @@ export function buildLibraryStage(scene) {
 
   scene.add(stageGroup);
   return stageGroup;
+}
+
+/**
+ * Loads the big leather armchair (/models/big_leather_chair_outdated.glb),
+ * scales it to backrest height ~2.25, seats legs at y = 0, tunes sRGB leather material,
+ * and returns { group, seatPos, seatHeight, chairYaw, standExitPos }.
+ */
+export function loadLeatherChair(scene, onLoaded) {
+  const CHAIR_POS = new THREE.Vector3(3.75, 0, 1.95);
+  const CHAIR_YAW = -0.58; // Faces diagonally toward center/camera (+Z in model is chair front)
+
+  const loader = new GLTFLoader();
+  loader.load(
+    '/models/big_leather_chair_outdated.glb',
+    (gltf) => {
+      const chair = gltf.scene;
+
+      // Normalize height to 2.25 units and seat legs flush at y = 0
+      const rawBox = new THREE.Box3().setFromObject(chair);
+      const rawSize = new THREE.Vector3();
+      rawBox.getSize(rawSize);
+      const scale = rawSize.y > 0 ? 2.25 / rawSize.y : 1;
+      chair.scale.multiplyScalar(scale);
+      chair.updateMatrixWorld(true);
+
+      const scaledBox = new THREE.Box3().setFromObject(chair);
+      const center = new THREE.Vector3();
+      scaledBox.getCenter(center);
+      chair.position.x -= center.x;
+      chair.position.z -= center.z;
+      chair.position.y -= scaledBox.min.y;
+
+      chair.traverse((child) => {
+        if (!child.isMesh || !child.material) return;
+        const mats = Array.isArray(child.material) ? child.material : [child.material];
+        for (const mat of mats) {
+          if (mat.map) {
+            mat.map.colorSpace = THREE.SRGBColorSpace;
+            mat.map.needsUpdate = true;
+          }
+          if ('roughness' in mat) mat.roughness = 0.65;
+          if ('metalness' in mat) mat.metalness = 0.08;
+          mat.needsUpdate = true;
+        }
+      });
+
+      const chairGroup = new THREE.Group();
+      chairGroup.position.copy(CHAIR_POS);
+      chairGroup.rotation.y = CHAIR_YAW;
+      chairGroup.add(chair);
+      chairGroup.updateMatrixWorld(true);
+      scene.add(chairGroup);
+
+      // Measure exact cushion top height in world space
+      let seatHeight = 0.72;
+      const cushion = chair.getObjectByName('Cushion_low');
+      if (cushion) {
+        const cBox = new THREE.Box3().setFromObject(cushion);
+        seatHeight = THREE.MathUtils.clamp(cBox.max.y - 0.04, 0.64, 0.78);
+      }
+
+      const forward = new THREE.Vector3(Math.sin(CHAIR_YAW), 0, Math.cos(CHAIR_YAW));
+      const seatPos = CHAIR_POS.clone().addScaledVector(forward, 0.14);
+      const standExitPos = CHAIR_POS.clone().addScaledVector(forward, 1.15);
+
+      if (typeof onLoaded === 'function') {
+        onLoaded({
+          group: chairGroup,
+          seatPos,
+          seatHeight,
+          chairYaw: CHAIR_YAW,
+          standExitPos,
+        });
+      }
+    },
+    undefined,
+    (err) => {
+      console.error('[3D] Failed to load big_leather_chair_outdated.glb:', err);
+    }
+  );
 }

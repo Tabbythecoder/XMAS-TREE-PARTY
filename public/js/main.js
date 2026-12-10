@@ -6,7 +6,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { createFigureController } from './figureRig.js';
-import { buildLibraryStage } from './libraryStage.js';
+import { buildLibraryStage, loadLeatherChair } from './libraryStage.js';
 import { createUI, STYLE_META, GIFT_TYPES } from './ui.js';
 
 const container = document.getElementById('scene-container');
@@ -185,7 +185,16 @@ function buildFallingSnow() {
   }
 }
 
+let chairAnchor = null;
+let figureController = null;
+
 buildLibraryStage(scene);
+loadLeatherChair(scene, (anchor) => {
+  chairAnchor = anchor;
+  if (figureController) {
+    figureController.setChairAnchor(anchor);
+  }
+});
 buildNightSkyStars();
 buildFallingSnow();
 
@@ -302,10 +311,8 @@ function loadChristmasTree() {
 loadChristmasTree();
 
 // ---------------------------------------------------------------------------
-// 5. Figure (Roblox DOORS) — Santa Hat, Procedural Sitting & Patrol Rig
+// 5. Figure (Roblox DOORS) — Santa Hat, Chair-Sitting & Patrol Rig
 // ---------------------------------------------------------------------------
-let figureController = null;
-
 function loadFigureModel() {
   gltfLoader.load(
     '/models/figure_doors_roblox.glb',
@@ -315,6 +322,9 @@ function loadFigureModel() {
           ui.showToast('👁️ Figure đang dò tìm xung quanh...');
         },
       });
+      if (chairAnchor) {
+        figureController.setChairAnchor(chairAnchor);
+      }
       scene.add(figureController.object3D);
     },
     undefined,
